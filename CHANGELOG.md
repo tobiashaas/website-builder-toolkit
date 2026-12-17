@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 (2026-12-18)
+
+- `site-brand`: mode D turns the user's corrections of a session into rules of the brand profile: collected with the user's words, filtered to what applies to other pages too, worded with a reason and written only after approval. Banned words, phrases and claims go to the front matter, where `slop-lint` checks them. Method after `learn-taste` in emilkowalski/skills (MIT).
+- Brand profile template: section "Learned rules".
+
 ## 0.7.0 (2026-12-17)
 
 Four checks taken as ideas from emilkowalski/skills (MIT), see `CREDITS.md`.

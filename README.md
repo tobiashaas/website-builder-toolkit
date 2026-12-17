@@ -30,7 +30,7 @@ The wizard looks at your project, asks one question at a time with a recommendat
 | Skill | What it does |
 | --- | --- |
 | `site-wizard` | Start here: scope, setup, hand-over |
-| `site-brand` | Brand profile by interview (rounds with a recommendation) or from existing guidelines |
+| `site-brand` | Brand profile by interview (rounds with a recommendation) or from existing guidelines; turns your corrections into rules of the profile, after your approval |
 | `site-structure` | Inventory crawl, page types by intent, pillars and clusters, navigation, content model, redirects for relaunches |
 | `site-seo` | Search data before copy, titles and descriptions, structured data that matches the page, local SEO, indexing, AI search; ships `seo-check.mjs` |
 | `site-direction` | Direction, concept, style position and skeleton, confirmed before styling; variants for important pages |

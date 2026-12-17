@@ -74,6 +74,21 @@ Checkable facts the brand may state, each with a source. Anything not listed her
 ## Signature (optional)
 One small detail only this brand uses, and where.
 
+## Learned rules
+Rules from the user's corrections, added with `site-brand` mode D after approval. Each with its reason, the date and the user's words. They bind like the rest of the profile.
+
+### Voice
+
+### Color
+
+### Type
+
+### Spacing and layout
+
+### Imagery
+
+### Motion
+
 ## Stack
 - CSS framework: none | Automatic.css | Tailwind | other
 - Builder: none | Etch | Bricks | other

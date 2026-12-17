@@ -46,7 +46,7 @@ On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> 
 | Path | Purpose |
 | --- | --- |
 | `skills/site-wizard/` | start: scope, setup file `website-builder/setup.md`, hand-over |
-| `skills/site-brand/` | brand profile interview or import, `template.md` |
+| `skills/site-brand/` | brand profile interview or import, check against the source, learning from the user's corrections, `template.md` |
 | `skills/site-seo/` | SEO: search data, page basics, structured data, local, indexing, `seo-check.mjs` |
 | `skills/site-structure/` | site structure: inventory crawler, page types, sitemap, navigation, redirects |
 | `skills/site-direction/`, `site-audit/` (with slop-lint), `site-design/`, `site-polish/`, `site-handoff/` | design: direction, anti-slop check, passes, polish, design-tool handoff |
