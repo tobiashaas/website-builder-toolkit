@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-17)
 
 Six rules drafted from Modern Web Guidance v1.0.5 and reworked after a vote of five review agents.
 
