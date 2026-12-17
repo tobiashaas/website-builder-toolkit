@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-17)
 
 Four checks taken as ideas from emilkowalski/skills (MIT), see `CREDITS.md`.
 
