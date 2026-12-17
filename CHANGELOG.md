@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Four checks taken as ideas from emilkowalski/skills (MIT), see `CREDITS.md`.
+
+- `render-check --layout-shift`: loads the page once more without cache on slow 4G, scrolls through it and reports what moved, with the likely cause (image without size, inserted element, web font).
+- `render-check --long-content`: adds one long word to every text in turn and reports where it is cut off, sticks out of its box or widens the page.
+- `render-check`: new check `scroll-reveal` for content that stays transparent until it is scrolled to, and for text that is still transparent afterwards.
+- `slop-lint` (62 rules): `css/viewport-height`, `css/hover-move-ungated`, `design/scroll-reveal`.
+- `site-polish`: worst-case content table, phone row, layout shift measured instead of judged; `motion.md`: what to remove together with an animation.
+- `site-verify`: both new options in the render block, worst-case content for templates filled from data, three checks on a real phone.
+
 ## 0.6.0 (2026-12-17)
 
 Six rules drafted from Modern Web Guidance v1.0.5 and reworked after a vote of five review agents.

@@ -14,10 +14,21 @@ The profile's `motion` value sets the stance: `none` (no animation beyond state 
 - Do not use `transition: all`; name the properties.
 - Do not scale cards up on hover; use a color or surface step.
 - Do not animate width, height, top, left or margins; use `transform` and `opacity`.
-- Do not fade every section in on scroll. Do not use parallax or floating loops.
+- Do not fade every section in on scroll. Do not use parallax or floating loops. Marketing pages may keep one entrance for the first screen.
+- Do not animate what is triggered by the keyboard or seen many times a day (tabs, filters, in-page navigation).
 - Do not play entrance animations on content already visible at page load.
 - Do not ignore `prefers-reduced-motion`: same information, no movement.
 - Do not use bounce or overshoot on plain UI.
+
+## Removing an animation
+
+Deleting only the animation can leave the page broken. Remove with it:
+
+- the start state (`opacity: 0`, a hiding class, `initial` values), or the content stays invisible; `render-check` reports text that is still transparent after scrolling as `scroll-reveal`
+- code that waits for it (`animationend`, `transitionend`, timers set to its duration)
+- keyframes, utility classes and library imports nothing uses any more
+
+If removing it reveals a jump in the layout, the animation was hiding a layout shift: fix the shift.
 
 ## Defaults
 

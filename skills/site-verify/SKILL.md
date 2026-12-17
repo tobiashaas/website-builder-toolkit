@@ -31,12 +31,14 @@ Re-read the prohibitions in `site-design` first, then run this as a separate rev
 **Render**
 - [ ] Screenshots of every page and state at the full set of widths, plus the social preview size if it will be shared.
 - [ ] Verified on the rendered frontend, not in the editor or builder canvas.
-- [ ] No console errors, failed requests, layout shift or flash of unstyled content.
+- [ ] No console errors, failed requests or flash of unstyled content.
+- [ ] `render-check <url> --layout-shift --long-content` on every template: nothing moves while the page loads slowly, and one long word breaks no heading, button, card or navigation. Fix a shift at its cause (reserved space, `width` and `height`, `aspect-ratio`), never by hiding or delaying content.
+- [ ] Templates filled from data (posts, products, team, loops in Etch or Bricks) rendered once with the worst realistic content: see "Worst-case content" in `site-polish`.
 
 `render-check` renders the live URL in the local Chrome (Node 22+) at every width above and measures overflow (1.4.10), text contrast over the real background, gradient text, endless animations, alt text, image priority (largest image of the first viewport), accessible names, 24 px targets, zoom lock and console errors; screenshots and `report.md` go to `website-builder/reports/<date>-<slug>-render/`. Exit 1 means an error-level finding. Fix those and check every `manual` finding by hand. Details: `scripts/README.md`.
 
 ```
-node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--css-effect]
+node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect]
 ```
 
 **CSS** (when CSS was written or changed)
@@ -58,6 +60,7 @@ node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--l
 - [ ] Links in running text are recognisable as links.
 - [ ] Keyboard: every action reachable, focus visible, order logical.
 - [ ] Reduced motion: same information, no movement.
+- [ ] On a real phone, not only in the emulation: hover states don't stick after a tap, the first screen is not cut off by the browser bar, no input zooms the page.
 - [ ] Touch targets ≥ 44 × 44 px on phones.
 - [ ] Fonts load from one source; each weight used is actually loaded.
 

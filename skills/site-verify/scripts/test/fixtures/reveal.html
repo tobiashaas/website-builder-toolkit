@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reveal</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif} section{min-height:700px} .r{opacity:0;transition:opacity .3s} .r.in{opacity:1} .left{opacity:0} .overlay{position:absolute;opacity:0}</style></head>
+<body><main><h1>Reveal</h1><section style="min-height:1500px">First</section>
+<section class="r a">Section one fades in</section><section class="r b">Section two fades in</section><section class="r c">Section three fades in</section>
+<section class="left">This text lost its animation and stays invisible</section><section style="position:relative">Card<div class="overlay">Overlay that appears on hover, on purpose</div></section></main>
+<script>const o=new IntersectionObserver((l)=>l.forEach((e)=>e.isIntersecting&&e.target.classList.add('in')));document.querySelectorAll('.r').forEach((e)=>o.observe(e))</script></body></html>

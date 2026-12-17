@@ -58,6 +58,7 @@ const server = http.createServer((req, res) => {
   served.push(name);
   if (name === 'blocked.html') { res.writeHead(403, { 'content-type': 'text/html' }); res.end('<a href="/" style="font-size:8px;color:#eee">x</a>'); }
   else if (name === 'lazy.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'); }
+  else if (name === 'tall.svg') setTimeout(() => { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>'); }, 1200);
   else if (name.endsWith('.html') && fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file)); }
   else { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); }
 });
@@ -139,6 +140,20 @@ test('target-size: same selector is one line with the count', () => { const t = 
 test('smooth scrolling: lazy image at the end is loaded', () => assert(served.includes('lazy.svg'), 'lazy image never requested'));
 const blocked = await run([`${base}/blocked.html`, '--widths', '390', ...common]);
 test('status 403: reported, nothing else measured', () => assert(blocked.status === 1 && find(blocked, (f) => f.check === 'load' && /HTTP 403/.test(f.detail)).length === 1 && blocked.json.findings.every((f) => f.check === 'load'), JSON.stringify(blocked.json?.findings)));
+
+// Layout shift on a slow load, long words, content that waits for the scroll position.
+const shift = await run([`${base}/shift.html`, '--widths', '390', '--layout-shift', ...common]);
+test('layout-shift: image without size moves the text, cause named', () => has(shift, (f) => f.check === 'layout-shift' && /p\.text/.test(f.selector) && /200 px down/.test(f.detail) && /img\.late has no reserved size/.test(f.detail) && /links or buttons/.test(f.detail), 'shift missing'));
+const shiftOk = await run([`${base}/shift-ok.html`, '--widths', '390', '--layout-shift', ...common]);
+test('layout-shift: image with width and height is quiet', () => none(shiftOk, (f) => f.check === 'layout-shift', 'shift reported'));
+const long = await run([`${base}/long.html`, '--widths', '390', '--long-content', ...common]);
+const longHit = (re) => find(long, (f) => f.check === 'long-content' && re.test(f.selector));
+test('long-content: fixed button and clipped heading are reported', () => assert(/sticks out/.test(longHit(/fixed/)[0]?.detail) && /cut off/.test(longHit(/clip/)[0]?.detail), JSON.stringify(find(long, (f) => f.check === 'long-content'))));
+test('long-content: ellipsis, wrapping, scrolling and plain text are quiet', () => assert(longHit(/./).length === 2, JSON.stringify(longHit(/./))));
+const rev = await run([`${base}/reveal.html`, '--widths', '390', ...common]);
+test('scroll-reveal: three fading sections are one warning', () => { const r = find(rev, (f) => f.check === 'scroll-reveal' && f.severity === 'warn'); assert(r.length === 1 && /^3 elements/.test(r[0].detail), JSON.stringify(r)); });
+test('scroll-reveal: leftover start state is a manual check, a hover overlay is not', () => { const r = find(rev, (f) => f.check === 'scroll-reveal' && f.severity === 'manual'); assert(r.length === 1 && /left/.test(r[0].selector), JSON.stringify(r)); });
+test('without the flags no slow load and no changed texts', () => none(rev, (f) => /layout-shift|long-content/.test(f.check), 'ran without flag'));
 
 // Navigation: current page marked, links fit in the header.
 const nav = await run([`${base}/nav-bad.html`, '--widths', '390,1280', ...common]);
