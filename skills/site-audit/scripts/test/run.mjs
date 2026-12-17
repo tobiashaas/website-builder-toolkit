@@ -6,6 +6,7 @@
 // Usage: node scripts/test/run.mjs
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,6 +75,10 @@ const cases = [
     expect: ['css/fluid-type-range', 'perf/lazy-high-priority', 'perf/google-fonts'],
     count: { 'css/fluid-type-range': 2, 'perf/lazy-high-priority': 2 } },
   { name: 'platform rules: fluid type within range, lazy image below the fold pass', args: [fx('clean/platform.css'), fx('clean/platform.html')], status: 0, total: 0 },
+  { name: 'navigation: menu roles, dead submenu triggers, hover-only submenu, contrast-color fallback', args: [fx('tells/nav.html')],
+    count: { 'a11y/nav-menu-role': 1, 'a11y/nav-hash-toggle': 2, 'a11y/hover-only-submenu': 1, 'css/contrast-color-fallback': 4 } },
+  { name: 'navigation: native disclosure, command menu, back to top and gated contrast-color pass', args: [fx('clean/nav.html')],
+    absent: ['a11y/nav-menu-role', 'a11y/nav-hash-toggle', 'a11y/hover-only-submenu', 'css/contrast-color-fallback'] },
   { name: 'direction: sharp shape and flat type contrast', args: [fx('tells/direction.css'), '--direction', fx('direction-sharp.md')],
     count: { 'direction/shape': 3, 'direction/type-contrast': 1 },
     check: (r) => r.options.style.shape === 'sharp' && /4\.5 times body size/.test(r.findings.find((x) => x.rule === 'direction/type-contrast').message) },
@@ -88,7 +93,16 @@ const cases = [
     count: { 'direction/type-contrast': 1, 'css/fluid-type-range': 1, 'direction/shape': 0 },
     check: (r) => /96 px is 6\.0 times/.test(r.findings.find((x) => x.rule === 'direction/type-contrast').message) },
   { name: 'direction: tab-indented front matter is read', args: [fx('tells/direction.css'), '--direction', fx('direction-tabs.md')], count: { 'direction/shape': 3 } },
-  { name: 'direction: a file without a style position is a usage error', args: [fx('tells/direction.css'), '--direction', fx('direction-empty.md')], usageError: /no style position found/ },
+  { name: 'direction: a file without a style position falls back to the brand profile', args: [fx('tells/direction.css'), '--brand', fx('brand-style.md'), '--direction', fx('direction-empty.md')],
+    count: { 'direction/shape': 2, 'direction/type-contrast': 1 } },
+  { name: 'direction: no style position anywhere skips the direction rules', args: [fx('tells/direction.css'), '--direction', fx('direction-empty.md')], absent: ['direction/shape', 'direction/type-contrast'] },
+  { name: 'language without word lists: other rules still run', args: [fx('tells/fr.html'), '--lang', 'fr'], absent: ['copy/hype-word', 'copy/soft-hype-word', 'copy/ai-phrase'], count: { 'a11y/img-alt': 1 } },
+  { name: 'language without word lists: taken from <html lang> too', args: [fx('tells/fr.html')], absent: ['copy/hype-word', 'copy/soft-hype-word', 'copy/ai-phrase'] },
+  { name: 'clipped slogans and numbered labels', args: [fx('tells/slogans.html')], count: { 'copy/staccato-slogan': 3, 'copy/numbered-label': 1 } },
+  { name: 'short sentences, abbreviations and dates are no slogans', args: [fx('clean/short-sentences.html')], absent: ['copy/staccato-slogan', 'copy/numbered-label'] },
+  { name: 'language: de-AT counts as de', args: [fx('tells/angebot-de.md'), '--lang', 'de-AT'], expect: ['copy/hype-word'], check: (r) => r.options.lang === 'de' },
+  { name: 'missing path: exit 2, also next to a good one', args: [fx('clean/page.html'), fx('nope.html')], usageError: /cannot read .*nope\.html/ },
+  { name: 'unknown language value is a usage error', args: [fx('clean/page.html'), '--lang', 'x1!'], usageError: /unknown lang/ },
   { name: 'config file: failOn is honored', args: ['.'], cwd: fx('config-failon'), status: 1, expect: ['css/transition-all'] },
   { name: 'clean fixtures: zero findings', args: [fx('clean')], status: 0, total: 0 },
   { name: 'clean fixtures with brand + adapters: zero errors', args: [fx('clean'), '--brand', brand, '--adapter', 'tailwind'], status: 0, errors: 0 },
@@ -96,6 +110,18 @@ const cases = [
 ];
 
 let failed = 0;
+// Script paths in the docs: one spelling, and the file exists. Test runs (scripts/test/run.mjs) are for this repository only.
+{
+  const root = path.join(here, '..', '..', '..', '..');
+  const md = fs.readdirSync(root, { recursive: true }).filter((p) => /\.md$/.test(p) && !/node_modules|\.git\/|CHANGELOG/.test(p));
+  const bad = [];
+  for (const f of md) for (const m of fs.readFileSync(path.join(root, f), 'utf8').matchAll(/\bnode ([^\s`]*\.mjs)/g)) {
+    if (m[1] === 'scripts/test/run.mjs') continue;
+    if (!/^<skills>\//.test(m[1]) || !fs.existsSync(path.join(root, m[1].replace('<skills>', 'skills')))) bad.push(`${f}: ${m[1]}`);
+  }
+  if (bad.length) failed++;
+  console.log(`${bad.length ? 'FAIL' : 'ok  '}  docs: script paths${bad.length ? `\n      ${bad.join('\n      ')}` : ''}`);
+}
 for (const c of cases) {
   const problems = [];
   let r;

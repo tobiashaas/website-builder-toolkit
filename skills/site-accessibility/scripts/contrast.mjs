@@ -6,7 +6,7 @@
 // Node 18+, zero dependencies. Usage: scripts/README.md
 //
 //   node scripts/contrast.mjs <fg> [bg] [--bg <color>] [--kind text|large|ui] [--level aa|aaa]
-//        [--suggest] [--apca] [--format text|json]
+//        [--suggest] [--format text|json]
 //   node scripts/contrast.mjs --brand website-builder/brand.md [--level aa|aaa] [--suggest]
 
 import fs from 'node:fs';
@@ -33,7 +33,7 @@ function requiredKey(kind, level) {
 const minFor = (key) => LEVELS.find((l) => l.key === key).min;
 
 // ---------------------------------------------------------------------------
-// Color parsing: hex (3/4/6/8), rgb()/rgba(), hsl()/hsla(), a few keywords.
+// Color parsing: hex (3/4/6/8), rgb()/rgba(), hsl()/hsla(), oklch(), a few keywords.
 // Returns { r, g, b, a } with r/g/b in 0..255 (floats allowed) and a in 0..1.
 // ---------------------------------------------------------------------------
 const KEYWORDS = { black: '#000000', white: '#ffffff', transparent: '#00000000' };
@@ -48,7 +48,7 @@ function parseColor(input) {
     const n = (i) => parseInt(h.slice(i, i + 2), 16);
     return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) / 255 : 1 };
   }
-  m = /^(rgba?|hsla?)\((.*)\)$/.exec(s);
+  m = /^(rgba?|hsla?|oklch)\((.*)\)$/.exec(s);
   if (!m) return null;
   const fn = m[1].slice(0, 3);
   // Accept both "r, g, b, a" and "r g b / a".
@@ -66,6 +66,16 @@ function parseColor(input) {
     const ch = parts.map((p) => num(p, 255));
     if (ch.some((v) => v === null)) return null;
     return { r: clamp(ch[0], 0, 255), g: clamp(ch[1], 0, 255), b: clamp(ch[2], 0, 255), a: clamp(a, 0, 1) };
+  }
+  if (fn === 'okl') {
+    const [L, C, H] = parts.map((p) => (p === 'none' ? '0' : p));
+    const l = num(L, 1), c = num(C, 0.4), h = angle(H);
+    if (l === null || c === null || h === null) return null;
+    const lin = oklchToLinear({ L: clamp(l, 0, 1), C: Math.max(0, c), h: (h * Math.PI) / 180 });
+    // Outside sRGB each channel is clipped, as Chrome does on an sRGB canvas.
+    const outside = lin.some((x) => x < -0.0005 || x > 1.0005);
+    const [r, g, b] = lin.map((x) => fromLin(clamp(x, 0, 1)));
+    return { r, g, b, a: clamp(a, 0, 1), ...(outside && { outside: true }) };
   }
   const hue = angle(parts[0]);
   const sat = num(parts[1], 1, true);
@@ -125,37 +135,6 @@ function ratio(a, b) {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
-
-// ---------------------------------------------------------------------------
-// APCA-W3 0.0.98G-4g (informational only, not a WCAG 2.2 requirement)
-// Constants from the published apca-w3 reference (Myndex, SAPC-8, 0.0.98G-4g).
-// ---------------------------------------------------------------------------
-const SA98G = {
-  mainTRC: 2.4, sRco: 0.2126729, sGco: 0.7151522, sBco: 0.072175,
-  normBG: 0.56, normTXT: 0.57, revTXT: 0.62, revBG: 0.65,
-  blkThrs: 0.022, blkClmp: 1.414, scaleBoW: 1.14, scaleWoB: 1.14,
-  loBoWoffset: 0.027, loWoBoffset: 0.027, deltaYmin: 0.0005, loClip: 0.1,
-};
-function apcaY(c) {
-  const lin = (v) => Math.pow(clamp(v, 0, 255) / 255, SA98G.mainTRC);
-  return SA98G.sRco * lin(c.r) + SA98G.sGco * lin(c.g) + SA98G.sBco * lin(c.b);
-}
-function apcaLc(text, bg) {
-  let t = apcaY(text);
-  let b = apcaY(bg);
-  if (t <= SA98G.blkThrs) t += Math.pow(SA98G.blkThrs - t, SA98G.blkClmp);
-  if (b <= SA98G.blkThrs) b += Math.pow(SA98G.blkThrs - b, SA98G.blkClmp);
-  if (Math.abs(b - t) < SA98G.deltaYmin) return 0;
-  let out;
-  if (b > t) {
-    const sapc = (Math.pow(b, SA98G.normBG) - Math.pow(t, SA98G.normTXT)) * SA98G.scaleBoW;
-    out = sapc < SA98G.loClip ? 0 : sapc - SA98G.loBoWoffset;
-  } else {
-    const sapc = (Math.pow(b, SA98G.revBG) - Math.pow(t, SA98G.revTXT)) * SA98G.scaleWoB;
-    out = sapc > -SA98G.loClip ? 0 : sapc + SA98G.loWoBoffset;
-  }
-  return out * 100;
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +329,11 @@ function check(fg, bg, opts, meta = {}) {
     ratio: r, ratioText: fmtRatio(r), checks, required: { check: key, min: minFor(key) }, pass: checks[key],
   };
   if (fg.a < 1 || bg.a < 1) res.composited = true;
-  if (opts.apca) res.apcaLc = +apcaLc(shown, base).toFixed(1);
+  // Mid-lightness fill: dark text passes by the formula, white fails, and the dark text still reads poorly.
+  const lum = luminance(base);
+  if (res.pass && res.kind !== 'ui' && luminance(shown) < lum && lum > 0.18 && lum < 0.37) {
+    res.midFill = suggest(base, { r: 255, g: 255, b: 255, a: 1 }, minFor(requiredKey(res.kind, opts.level))).darker;
+  }
   if (opts.suggest && !res.pass) {
     res.suggestions = { aa: suggest(shown, base, minFor(requiredKey(res.kind, 'aa'))) };
     if (opts.level === 'aaa' && res.kind !== 'ui') res.suggestions.aaa = suggest(shown, base, minFor(requiredKey(res.kind, 'aaa')));
@@ -388,9 +371,11 @@ function printPair(res, opts) {
     const mark = l.key === res.required.check ? '  <- required' : '';
     lines.push(`  ${pad(l.label, 16)} ${pad(`${l.min}:1`, 6)} ${res.checks[l.key] ? 'pass' : 'FAIL'}  (${l.sc})${mark}`);
   }
-  if (res.apcaLc !== undefined) lines.push(`  APCA Lc ${res.apcaLc}  (informational, APCA-W3 0.0.98G-4g; not a WCAG 2.2 requirement)`);
-  lines.push(...suggestionLines(res));
+  lines.push(...midFillLines(res), ...suggestionLines(res));
   return lines.join('\n');
+}
+function midFillLines(res) {
+  return res.midFill ? [`  note: passes, but dark text on a mid-lightness fill reads poorly; change the fill, e.g. white text on ${res.midFill.hex} (${fmtRatio(res.midFill.ratio)}:1) or a clearly lighter fill`] : [];
 }
 function suggestionLines(res) {
   if (!res.suggestions) return [];
@@ -406,8 +391,8 @@ function printMatrix(results, pal, file, opts, mode) {
   const w = Math.max(...results.map((r) => `${r.fg} on ${r.bg}`.length), 10);
   for (const r of results) {
     const kind = r.kind === 'ui' ? 'ui' : r.kind === 'large' ? 'large' : 'text';
-    lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}${r.apcaLc !== undefined ? `  Lc ${r.apcaLc}` : ''}`);
-    lines.push(...suggestionLines(r));
+    lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}`);
+    lines.push(...midFillLines(r), ...suggestionLines(r));
   }
   return lines.join('\n');
 }
@@ -422,20 +407,19 @@ function usage(msg) {
   node contrast.mjs --brand <brand.md>        matrix of the brand palette
   node contrast.mjs                           matrix of website-builder/brand.md, found upwards
 
-Colors: #rgb #rgba #rrggbb #rrggbbaa, rgb()/rgba(), hsl()/hsla(), black, white.
+Colors: #rgb #rgba #rrggbb #rrggbbaa, rgb()/rgba(), hsl()/hsla(), oklch(), black, white.
 
 Options:
   --bg <color>          page background under translucent colors (default #ffffff)
   --kind text|large|ui  what the pair is used for (default text)
   --level aa|aaa        level that decides the exit code (default aa, or contrast: in the brand profile)
   --suggest             nearest darker/lighter shade of the foreground that passes
-  --apca                also print APCA Lc (informational, not a WCAG 2.2 requirement)
   --format text|json    output format (default text)
 `);
   process.exit(2);
 }
 function parseArgs(argv) {
-  const a = { pos: [], bg: null, kind: 'text', level: null, suggest: false, apca: false, format: 'text', brand: null };
+  const a = { pos: [], bg: null, kind: 'text', level: null, suggest: false, format: 'text', brand: null };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     const val = () => { const eq = x.indexOf('='); if (eq > 0) return x.slice(eq + 1); if (i + 1 >= argv.length) usage(`${x} needs a value`); return argv[++i]; };
@@ -446,7 +430,6 @@ function parseArgs(argv) {
     else if (name === '--format') a.format = val();
     else if (name === '--brand') a.brand = val();
     else if (x === '--suggest') a.suggest = true;
-    else if (x === '--apca') a.apca = true;
     else if (x === '-h' || x === '--help') usage();
     else if (x.startsWith('--')) usage(`unknown option ${x}`);
     else a.pos.push(x);
@@ -463,7 +446,7 @@ function main() {
   const page = parseColor(args.bg ?? '#ffffff');
   if (!page) usage(`cannot parse --bg "${args.bg}"`);
   const pageOpaque = page.a < 1 ? over(page, { r: 255, g: 255, b: 255, a: 1 }) : page;
-  const opts = { page: pageOpaque, kind: args.kind, level: args.level || 'aa', suggest: args.suggest, apca: args.apca };
+  const opts = { page: pageOpaque, kind: args.kind, level: args.level || 'aa', suggest: args.suggest };
   const json = args.format === 'json';
 
   if (args.pos.length) {
@@ -471,6 +454,7 @@ function main() {
     if (!fg) usage(`cannot parse color "${args.pos[0]}"`);
     let bg = pageOpaque, bgInput = args.bg ?? '#ffffff';
     if (args.pos[1]) { bg = parseColor(args.pos[1]); bgInput = args.pos[1]; if (!bg) usage(`cannot parse color "${args.pos[1]}"`); }
+    if (fg.outside || bg.outside) process.stderr.write('contrast: color outside sRGB, clipped to it; a wide-gamut screen shows a slightly different color\n');
     const res = check(fg, bg, { ...opts, fgInput: args.pos[0], bgInput });
     if (json) process.stdout.write(JSON.stringify({ tool: 'contrast', version: VERSION, level: opts.level, results: [res], summary: { checked: 1, failed: res.pass ? 0 : 1 } }, null, 2) + '\n');
     else process.stdout.write(printPair(res, opts) + '\n');

@@ -8,10 +8,12 @@ On-page SEO check for a list of URLs: head basics, headings, images, links, JSON
 
 ## Usage
 
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
+
 ```sh
-node scripts/seo-check.mjs https://example.com/
-node scripts/seo-check.mjs https://example.com/ https://example.com/kontakt/ --brand website-builder/brand.md
-node scripts/seo-check.mjs --from-inventory website-builder/structure/inventory-2026-11-09/inventory.json --format md
+node <skills>/site-seo/scripts/seo-check.mjs https://example.com/
+node <skills>/site-seo/scripts/seo-check.mjs https://example.com/ https://example.com/kontakt/ --brand website-builder/brand.md
+node <skills>/site-seo/scripts/seo-check.mjs --from-inventory website-builder/structure/inventory-2026-11-09/inventory.json --format md
 ```
 
 | Option | Values | Default | Effect |

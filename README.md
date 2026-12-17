@@ -34,7 +34,7 @@ The wizard looks at your project, asks one question at a time with a recommendat
 | `site-structure` | Inventory crawl, page types by intent, pillars and clusters, navigation, content model, redirects for relaunches |
 | `site-seo` | Search data before copy, titles and descriptions, structured data that matches the page, local SEO, indexing, AI search; ships `seo-check.mjs` |
 | `site-direction` | Direction, concept, style position and skeleton, confirmed before styling; variants for important pages |
-| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (53 rules) |
+| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (59 rules) |
 | `site-design` | Subtract, then spacing, color, icons, copy, type, layout, details, one moment, motion, each checked |
 | `site-copy` | Copy in the brand's voice; German and English tells |
 | `site-polish` | States, the details people feel, motion, scored by a fresh reviewer |
@@ -64,10 +64,10 @@ Tested on 09.11.2026: Claude Code, Codex, Grok Build and Antigravity CLI install
 
 Agents without skill support: clone the repo next to your project and add one line to the project's `AGENTS.md`: `For website design and copy work, follow website-builder-toolkit/AGENTS.md.`
 
-`slop-lint` needs Node 18 or later and nothing else:
+`slop-lint` needs Node 18 or later and nothing else. `<skills>` is the folder that holds the skill folders (`skills/` in a clone); run it from your project:
 
 ```bash
-node skills/site-audit/scripts/slop-lint.mjs src --brand website-builder/brand.md --adapter acss --lang de
+node <skills>/site-audit/scripts/slop-lint.mjs src --brand website-builder/brand.md --adapter acss --lang de
 ```
 
 ## Roadmap

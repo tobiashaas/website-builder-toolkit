@@ -13,13 +13,15 @@ Without `--brand`, `--lang` or `--adapter`, the script looks for a `website-buil
 
 ## Usage
 
-```sh
-node scripts/slop-lint.mjs [paths...] [options]
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
 
-node scripts/slop-lint.mjs src                          # core rules, language detected per file
-node scripts/slop-lint.mjs src --brand website-builder/brand.md         # plus brand/* rules
-node scripts/slop-lint.mjs src --adapter acss --lang de # plus acss/* and German rules
-node scripts/slop-lint.mjs src --format json            # machine-readable, for agents
+```sh
+node <skills>/site-audit/scripts/slop-lint.mjs [paths...] [options]
+
+node <skills>/site-audit/scripts/slop-lint.mjs src                          # core rules, language detected per file
+node <skills>/site-audit/scripts/slop-lint.mjs src --brand website-builder/brand.md         # plus brand/* rules
+node <skills>/site-audit/scripts/slop-lint.mjs src --adapter acss --lang de # plus acss/* and German rules
+node <skills>/site-audit/scripts/slop-lint.mjs src --format json            # machine-readable, for agents
 ```
 
 Paths can be files or folders. Folders are walked recursively; `node_modules`, `.git`, `dist`, `build`, `vendor` (and a few cache folders) are skipped. Checked file types: `.html .htm .css .scss .js .jsx .ts .tsx .vue .svelte .php .md .mdx .json .txt`. With no path, the current folder is checked.
@@ -29,7 +31,7 @@ Paths can be files or folders. Folders are walked recursively; `node_modules`, `
 | `--brand <file>` | path to a brand profile | none | enables `brand/*` rules (see below) |
 | `--direction <file>` | path to a confirmed direction | none | enables `direction/*` rules from the style position in its front matter (see below) |
 | `--adapter <list>` | `acss`, `tailwind`, `etch`, `bricks` (comma-separated) | none | enables `acss/*` or `tailwind/*` rules; `etch` and `bricks` are accepted but add no rules yet, combine them with `acss` if the project uses Automatic.css |
-| `--lang <code>` | `de`, `en`, `auto` | `auto` | copy language; `auto` decides per file (`<html lang>`, else word frequency) |
+| `--lang <code>` | `de`, `en`, `auto`, any other language code | `auto` | copy language; `auto` decides per file (`<html lang>`, else word frequency). Word lists exist for `de` and `en`; with any other code the remaining rules run |
 | `--format <fmt>` | `text`, `json` | `text` | output format |
 | `--fail-on <level>` | `error`, `warn`, `info`, `none` | `error` | exit code 1 if any finding is at or above this level |
 | `--config <file>` | path | `./.slop-lint.json` if present | config file |
@@ -132,7 +134,7 @@ claims_never: ["100 % Verfügbarkeit"]
 
 ## Style position
 
-`--direction` reads `style:` from the front matter of a direction file (`site-direction` skill, `template.md`). A brand profile may carry the same block as a site-wide default; the direction file wins axis by axis. An unknown stage, or a direction file without any axis under `style:`, is a usage error (exit 2).
+`--direction` reads `style:` from the front matter of a direction file (`site-direction` skill, `template.md`). A brand profile may carry the same block as a site-wide default; the direction file wins axis by axis. An axis the direction leaves empty comes from the brand profile; with no axis in either, the `direction/*` rules are skipped with a note. An unknown stage is a usage error (exit 2).
 
 | Axis | Stages | Checked by |
 | --- | --- | --- |
@@ -188,11 +190,14 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `css/px-sprawl` | info | core | Many distinct one-off pixel values in one file. | Map sizes to a spacing/type scale (tokens or rem steps) instead of hand-picked pixels. |
 | `css/arbitrary-px` | info | core | Arbitrary pixel value in a utility class (e.g. p-[13px]). | Use the spacing/type scale; add a token if the value is a real, repeated need. |
 | `css/fluid-type-range` | warn | core | Fluid font size whose maximum is more than 2.5 times its minimum. | Keep clamp() max at or below 2.5 × min (rem), so browser zoom can still reach 200 % text size (WCAG 1.4.4). |
+| `css/contrast-color-fallback` | warn | core | contrast-color() without a working fallback color. | Set a static color first and put the contrast-color() line inside @supports (color: contrast-color(red)) { … }. With var() inside, an earlier color line in the same rule is not used as fallback. |
 | `perf/lazy-high-priority` | error | core | Image with both loading="lazy" and fetchpriority="high". | The largest image of the first viewport gets fetchpriority="high" and no lazy loading; images further down get loading="lazy" and no fetchpriority. |
 | `perf/google-fonts` | warn | core | Fonts loaded from Google servers (fonts.googleapis.com, fonts.gstatic.com). | Host the font files on the site itself (woff2, @font-face). That saves the connections to two other servers before text can render, and the font can be preloaded. |
 | `copy/hype-word` | error | core | Hype word. | Say what the product does, concretely: the task, the number, the result. |
 | `copy/soft-hype-word` | warn | core | Inflated word that usually hides a missing specific. | Replace with the concrete claim (what changes, for whom, by how much) or delete. |
 | `copy/ai-phrase` | warn | core | Stock phrase typical of generated copy. | Start with the reader's situation or the concrete offer; cut the throat-clearing. |
+| `copy/staccato-slogan` | warn | core | Slogan made of clipped sentences ("Plan better. Plan faster. Plan together."). | One sentence that says what the reader gets, with a reason or a number. |
+| `copy/numbered-label` | warn | core | Numbered labels ("01 / Service", "02 · Delivery") on content that has no order. | Drop the numbers. Keep them only where the reader does the steps in that order. |
 | `copy/greeting-headline` | warn | core | Greeting as a headline ("Welcome back"). | Lead with the most useful information or the next action, not a greeting. |
 | `copy/placeholder-content` | error | core | Placeholder content left in. | Replace with real content from the brand profile or the user; never ship filler names or numbers. |
 | `copy/unsourced-social-proof` | warn | core | Social proof claim without a visible source. | Use only numbers listed in the brand profile facts, with source; otherwise remove the claim. |
@@ -216,6 +221,9 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `a11y/outline-none` | error | core | Focus outline removed without a replacement focus style. | Keep the outline or add :focus-visible { outline: 2px solid <token>; outline-offset: 2px }. |
 | `a11y/zoom-disabled` | error | core | Pinch zoom disabled (user-scalable=no / maximum-scale=1). | Use <meta name="viewport" content="width=device-width, initial-scale=1">. |
 | `a11y/img-alt` | error | core | Image without alt text. | Add alt describing the content, or alt="" if purely decorative. |
+| `a11y/nav-menu-role` | warn | core | Links in <nav> with application menu roles (menu, menubar, menuitem). | Remove the roles; use a list of links, and a <button aria-expanded> for each submenu. Keep them only with the full arrow-key pattern of the ARIA menubar, and then disable this line with the reason. |
+| `a11y/nav-hash-toggle` | warn | core | Submenu in <nav> opened by a link that goes nowhere (href="#"). | Use <button type="button" aria-expanded="false"> as the trigger. If the parent item has its own page, keep that link and put the button next to it. |
+| `a11y/hover-only-submenu` | info | core | Submenu shown on :hover, with no keyboard or open state in this file. | Open the submenu with a <button aria-expanded> and style the open state; hover may stay as an extra. Ignore this if the open state is in another file. |
 | `a11y/vague-link-text` | warn | core | Vague link text ("Click here", "Hier klicken"). | Make the link text name the destination ("Download the price list"). |
 | `acss/raw-px` | warn | --adapter acss | Raw px value in an ACSS project. | Use an ACSS token (spacing/text/radius variable) or wrap one-offs in to-rem(). |
 | `acss/hardcoded-hex` | warn | --adapter acss | Hardcoded hex color in component CSS. | Use the ACSS color tokens of the project palette instead of hex values. |
@@ -228,7 +236,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `tailwind/uppercase-tracking` | warn | --adapter tailwind | uppercase combined with tracking-wide*. | Use sentence case; if uppercase is required, drop the wide tracking. |
 <!-- RULES:END -->
 
-Regenerate this table with `node scripts/slop-lint.mjs --list-rules --format md`.
+Regenerate this table with `node <skills>/site-audit/scripts/slop-lint.mjs --list-rules --format md`.
 
 ## Adding a rule
 

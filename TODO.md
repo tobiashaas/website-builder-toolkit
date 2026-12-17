@@ -23,6 +23,7 @@ State after 0.5.0 (2026-11-18). Items move to `CHANGELOG.md` when done. Changes 
 - [ ] `slop-lint`: `direction/shape` for Tailwind classes (`rounded-*`) and for values behind `var()`.
 - [ ] Script that renders a reference URL and prints its style position.
 - [ ] `render-check --css-effect`: judge state selectors (`:hover`, `:focus-visible`) by forcing the state through the DevTools protocol; read stylesheets from other origins; run over a list of URLs and report only what is redundant on all of them, and rules that match on none.
+- [ ] `render-check` `nav-fit`: measure with text at 200 % as well.
 - [ ] `render-check`: layout checks beyond reflow: overlapping elements, clipped text, empty bands at wide viewports.
 
 - [ ] `slop-lint`: implement the lint hints listed in `site-etch` and `site-bricks` (deep div nesting, divs where containers belong, HTML inside code elements, `href="#"`).
@@ -30,7 +31,8 @@ State after 0.5.0 (2026-11-18). Items move to `CHANGELOG.md` when done. Changes 
 - [ ] `slop-lint`: better language detection for short German files.
 - [ ] `render-check`: interactive states (open menus and dialogs, hover, focus), JavaScript-driven animations (GSAP, sliders), opacity of parent elements in contrast.
 - [ ] `inventory` and `seo-check`: optional rendering through Chrome for JavaScript-built links and content; a real HTML parser instead of patterns.
-- [ ] `contrast.mjs`: parse `oklch()`, `display-p3` and named colors.
+- [ ] `render-check`: contrast of button text in `input type="submit"` and of placeholders; only text nodes are measured.
+- [ ] `contrast.mjs`: parse `display-p3` and named colors.
 - [ ] `seo-check`: confirm the recommended-property lists word for word against Google Search Central; merchant-listing requirements.
 
 ## Skills and docs

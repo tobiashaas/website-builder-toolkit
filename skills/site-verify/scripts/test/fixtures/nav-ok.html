@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Navigation, correct</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#111;background:#fff} ul{list-style:none;margin:0;padding:0} nav a,nav button{display:inline-block;padding:8px 12px;color:#111;text-decoration:none;white-space:nowrap} main{padding:16px}
+header ul{display:flex} header a[aria-current]{text-decoration:underline} .closed{height:0;overflow:hidden} .foot ul{display:flex;flex-wrap:wrap;width:200px} .bar a[aria-current]{position:relative} .bar a[aria-current]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#111}
+.strip{width:200px;overflow-x:auto} .strip ul{display:flex}</style></head>
+<body>
+<header><nav aria-label="Primary"><ul><li><a class="site-logo" href="/nav-ok.html">Harbor</a></li><li><a href="/nav-ok.html" aria-current="page">Start</a></li><li><a href="/b">Work</a></li></ul></nav>
+<nav aria-label="Language"><a href="/nav-ok.html" hreflang="en">EN</a> <a href="/de" hreflang="de">DE</a></nav>
+<nav class="closed" aria-label="Closed menu"><ul><li><a href="/b">Work</a></li><li><a href="/c">Contact</a></li></ul></nav>
+<nav class="strip" aria-label="Strip"><ul><li><a href="/m">Workshop</a></li><li><a href="/n">Appointments</a></li><li><a href="/o">Directions</a></li></ul></nav></header>
+<main><h1>Navigation</h1><nav aria-label="On this page"><a href="#one">One</a> <a href="#two">Two</a></nav></main>
+<footer><nav class="foot" aria-label="Footer"><ul><li><a href="/nav-ok.html">Start</a></li><li><a href="/p">Workshop</a></li><li><a href="/q">Appointments</a></li><li><a href="/r">Directions</a></li></ul></nav>
+<nav class="bar" aria-label="Bar"><a href="/nav-ok.html" aria-current="page">Start</a> <a href="/b">Work</a></nav></footer>
+</body></html>

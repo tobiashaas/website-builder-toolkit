@@ -10,7 +10,7 @@ The profile's `motion` value sets the stance: `none` (no animation beyond state 
 
 ## Prohibitions
 
-- Do not pulse, breathe or shimmer things that are not live.
+- Do not pulse, breathe or shimmer things that are not live. Exception: a placeholder while its content loads.
 - Do not use `transition: all`; name the properties.
 - Do not scale cards up on hover; use a color or surface step.
 - Do not animate width, height, top, left or margins; use `transform` and `opacity`.

@@ -37,6 +37,8 @@ When stuck: remove something; look at one element at three times the size; compa
 
 Map every state and design the unhappy ones: empty, loading, error, success, offline, very long content, very short content, no image. The end of a flow is what people remember; success should be more than a label swap.
 
+Skeletons reserve the size of the expected content without clipping it, so nothing jumps when it arrives. A shimmer runs only under `prefers-reduced-motion: no-preference` and ends with the loading. The placeholders are `aria-hidden="true"` and `inert`; one `role="status"` element per loading area, outside them and in the page from the start, says once that it is loading.
+
 ## Details people feel (check these first)
 
 | Check | Rule |
@@ -44,7 +46,7 @@ Map every state and design the unhappy ones: empty, loading, error, success, off
 | Forms | 16 px inputs, real labels, `autocomplete`, Enter submits, errors keep the input |
 | Hit area | ≥ 44 × 44 px on touch, ≥ 40 × 40 px on desktop, no overlaps |
 | Contrast | text ≥ 4.5:1, large text and icons ≥ 3:1, on the real background |
-| Layout shift | fixed dimensions or `aspect-ratio` for images and late content; `font-size-adjust: from-font` so the fallback font matches the web font |
+| Layout shift | fixed dimensions or `aspect-ratio` for images and late content; `font-size-adjust` with the web font's aspect value (not `from-font`) so the fallback font comes close to the web font |
 | First image | the largest image of the first viewport has `fetchpriority="high"` and no `loading="lazy"`; at most two high-priority images per page |
 | Numbers | `font-variant-numeric: tabular-nums` where they change or align |
 | Weight on hover | never change `font-weight` on hover or selection; use color |

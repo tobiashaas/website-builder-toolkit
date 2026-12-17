@@ -169,6 +169,17 @@ test('redirect and 404 reported', () => {
   has('/gone/', 'status', 'error', /404/);
 });
 
+{
+  const hits = [];
+  const srv = await new Promise((ok) => { const s = http.createServer((q, a) => { hits.push(q.url);
+    if (q.url === '/robots.txt') { a.end('User-agent: *\nDisallow: /\n\nUser-agent: website-builder-toolkit-seo\nDisallow: /private/\n'); return; }
+    a.writeHead(200, { 'content-type': 'text/html' }); a.end('<!doctype html><title>Open</title><h1>Open</h1>'); }); s.listen(0, '127.0.0.1', () => ok(s)); });
+  const o = `http://127.0.0.1:${srv.address().port}`;
+  await run([`${o}/open/`, `${o}/private/`, '--no-brand', ...fast]);
+  test('robots.txt: the own group applies alone, * is ignored', () => assert(hits.includes('/open/') && !hits.includes('/private/'), JSON.stringify(hits)));
+  srv.close();
+}
+
 // ---------------- formats ----------------
 const text = await run([`${S}/clean/`, `${S}/bad-head/`, '--no-brand', ...fast]);
 test('text format: grouped by page and check, summary', () => {

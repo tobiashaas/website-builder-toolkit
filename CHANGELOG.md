@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+Six rules drafted from Modern Web Guidance v1.0.5 and reworked after a vote of five review agents.
+
+- `site-accessibility`: no menu roles on site navigation, submenus with a real button and never by hover alone, current page marked with `aria-current="page"` and more than color.
+- `site-design`: header navigation links are never cut off or overlapping; `contrast-color()` only for backgrounds unknown while writing the CSS, with `@supports`.
+- `site-polish`: skeletons reserve space, respect reduced motion and announce loading once.
+- `slop-lint` (59 rules): `a11y/nav-menu-role`, `a11y/nav-hash-toggle`, `a11y/hover-only-submenu`, `css/contrast-color-fallback`.
+- `render-check`: new checks `nav-current` and `nav-fit`.
+
+Fixes from the same review
+
+- `render-check`: text with the same classes and color was measured only once, so a readable element could hide an unreadable one on another background. The background is now part of the comparison.
+- `slop-lint`: a path that doesn't exist ends with exit 2 instead of a clean result.
+- `slop-lint`: languages other than German and English no longer stop the run. The word lists are skipped, everything else is checked.
+- `slop-lint`, `render-check`: a direction without a style position falls back to the brand profile, as documented, instead of stopping.
+- `inventory`, `seo-check`: a `robots.txt` group for this crawler applies alone and is no longer mixed with the `*` group.
+- `inventory`: redirects and sitemap files no longer lead the crawler to other hosts, disallowed URLs or action links.
+- `contrast`: reads `oklch()`.
+- `contrast`: option `--apca` removed. Its formula has license terms of its own that don't fit this MIT repository, and the value was informational only.
+- `font-size-adjust: from-font` removed; it does nothing while the web font loads. The rule now asks for the web font's aspect value.
+- `contrast`: a note for dark text on a mid-lightness fill, which passes the formula and still reads poorly, with a darker fill for white text.
+
+Fixes from a test on two live websites
+
+- `render-check`: text on a CSS gradient was measured against the color behind the gradient when Chrome gave no background, so white on an orange button passed. All gradient stops count now.
+- `render-check`: scrolls instantly. On pages with `scroll-behavior: smooth` lazy images stayed blank in the screenshots.
+- `render-check`: the same finding is listed once even when fluid type changes the size per width; small targets with the same selector are counted in one line; a width appears once under "also at".
+- `render-check`: a page answering 401, 403, 429 or 5xx is reported and no longer measured.
+- `slop-lint`: new rules `copy/staccato-slogan` and `copy/numbered-label`.
+- `inventory`: new check `cms-example-page` for the example page and post of a fresh WordPress installation.
+- `site-verify`: compare claims across pages and pop-ups for contradictions.
+- One spelling for script paths in all skills: `<skills>/<skill>/scripts/<script>`, run from the project root.
+
 ## 0.5.0 (2026-11-18)
 
 Skills

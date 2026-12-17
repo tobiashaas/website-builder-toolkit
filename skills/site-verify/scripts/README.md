@@ -8,12 +8,14 @@ Renders a live URL in the locally installed Chrome at several widths and measure
 
 ## Usage
 
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
+
 ```sh
-node scripts/render-check.mjs https://example.com/
-node scripts/render-check.mjs https://example.com/ --widths 390,1440 --reduced-motion
-node scripts/render-check.mjs https://example.com/ --format json --no-out
-node scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
-node scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1440 --reduced-motion
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --format json --no-out
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
 ```
 
 | Option | Values | Default | Effect |
@@ -49,12 +51,14 @@ Per width, on a fresh tab:
 | `image-alt` | error | rendered `img` without an `alt` attribute |
 | `image-priority` | error, warn | the largest `img` in the first viewport (at least 15 % of it, a stand-in for the LCP image) has `loading="lazy"` (error) or no `fetchpriority="high"` (warn); more than two images with `fetchpriority="high"` (warn). CSS background images are not considered |
 | `accessible-name` | error | link or button without text, `aria-label`, `aria-labelledby`, `title` or an `img alt` inside |
+| `nav-current` | warn / manual | a navigation links to the current page without `aria-current="page"` (warn; footers and logo, language and jump links are skipped); the current link differs from its neighbors at most by color (manual) |
+| `nav-fit` | warn / manual | links of the navigation in the page header are cut off or overlap another link or button (warn), or run over several rows (manual, wrapping can be intended). Measured at normal text size; test 200 % by hand |
 | `target-size` | warn | `a`, `button`, `input`, `select`, `textarea`, `[role=button]` smaller than 24 × 24 CSS px (WCAG 2.5.8); inline links inside running text are exempt |
 | `viewport-meta` | error | `user-scalable=no` or `maximum-scale` below 2; warn when the tag is missing |
 | `console` | warn | exceptions, `console.error`, error log entries, failed requests and HTTP 4xx/5xx responses |
-| `load` | error/warn | navigation failed, the document answered HTTP 400 or above (an error or block page was measured, often bot protection against headless Chrome), or no load event within 45 s |
+| `load` | error/warn | navigation failed, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s |
 
-The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`.
+The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`. Sizes may differ between the widths (fluid type); the first one is shown. Small targets with the same selector are one finding with their number and the smallest size.
 
 ### `style-position` (with `--direction`)
 

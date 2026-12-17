@@ -119,7 +119,8 @@ function errText(e) {
   return e?.cause?.code || e?.cause?.message || e?.message || String(e);
 }
 
-async function fetchChain(url, ua, accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5') {
+// refuse(url) returns a reason when a redirect target must not be requested; the chain then ends at the redirect.
+async function fetchChain(url, ua, accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', refuse = () => null) {
   const chain = [];
   let cur = url;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
@@ -137,6 +138,8 @@ async function fetchChain(url, ua, accept = 'text/html,application/xhtml+xml;q=0
       chain.push({ url: cur, status: res.status });
       if (next === cur || chain.some((c) => c.url === next)) return { chain, finalUrl: next, status: res.status, error: 'redirect loop', headers: res.headers, body: Buffer.alloc(0) };
       if (!/^https?:/.test(next)) return { chain, finalUrl: next, status: res.status, error: 'redirect to a non-http URL', headers: res.headers, body: Buffer.alloc(0) };
+      const stopped = refuse(next);
+      if (stopped) return { chain, finalUrl: next, status: res.status, error: null, stopped, headers: res.headers, body: Buffer.alloc(0) };
       cur = next;
       continue;
     }
@@ -293,9 +296,10 @@ function parseRobots(txt) {
 }
 function robotsMatcher(parsed, ua) {
   const token = ua.toLowerCase().split('/')[0].trim();
-  const own = parsed.groups.filter((g) => g.agents.some((a) => a !== '*' && (token === a || token.startsWith(a))));
-  const star = parsed.groups.filter((g) => g.agents.includes('*'));
-  const groups = [...own, ...star];
+  // RFC 9309, 2.2.1: the groups that name this crawler apply alone (closest name wins); the * groups only when none does.
+  const fit = (g) => Math.max(0, ...g.agents.map((a) => a.split('/')[0].trim()).filter((a) => a && a !== '*' && token.startsWith(a)).map((a) => a.length));
+  const best = Math.max(0, ...parsed.groups.map(fit));
+  const groups = best ? parsed.groups.filter((g) => fit(g) === best) : parsed.groups.filter((g) => g.agents.includes('*'));
   const rules = groups.flatMap((g) => g.rules).map((r) => {
     const anchored = r.path.endsWith('$');
     const body = (anchored ? r.path.slice(0, -1) : r.path).split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
@@ -336,7 +340,7 @@ function parseSitemap(xml) {
   return null;
 }
 
-async function loadSitemaps(starts, ua, log) {
+async function loadSitemaps(starts, ua, log, refuse) {
   const visited = new Set();
   const entries = new Map();
   const queue = starts.map((u) => ({ url: u, depth: 0 }));
@@ -344,8 +348,10 @@ async function loadSitemaps(starts, ua, log) {
     const { url, depth } = queue.shift();
     if (visited.has(url)) continue;
     visited.add(url);
-    const r = await fetchChain(url, ua, 'application/xml,text/xml;q=0.9,*/*;q=0.5');
-    const rec = { url, status: r.status, finalUrl: r.finalUrl, type: null, urls: 0, error: r.error };
+    const no = refuse(url);
+    if (no) { log.push({ url, status: 0, finalUrl: url, type: null, urls: 0, error: no }); continue; }
+    const r = await fetchChain(url, ua, 'application/xml,text/xml;q=0.9,*/*;q=0.5', refuse);
+    const rec = { url, status: r.status, finalUrl: r.finalUrl, type: null, urls: 0, error: r.error || (r.stopped ? `redirects to ${r.finalUrl}: ${r.stopped}` : null) };
     log.push(rec);
     if (r.status !== 200) continue;
     let buf = r.body;
@@ -439,14 +445,16 @@ async function crawl(args) {
 
   // Sitemaps
   const sitemapLog = [];
+  // robots.txt and sitemap indexes are content of the site: they don't get to send the crawler to other hosts.
+  const refuseSitemap = (u) => (inScope(u) || (args.sitemap && /^https?:/.test(u) && new URL(u).host === new URL(args.sitemap).host) ? null : 'on another host, not fetched; pass it with --sitemap to read it');
   let sitemapRaw = new Map();
-  if (args.sitemap) sitemapRaw = await loadSitemaps([args.sitemap], args.ua, sitemapLog);
-  else if (robotsInfo.sitemaps.length) sitemapRaw = await loadSitemaps(robotsInfo.sitemaps, args.ua, sitemapLog);
+  if (args.sitemap) sitemapRaw = await loadSitemaps([args.sitemap], args.ua, sitemapLog, refuseSitemap);
+  else if (robotsInfo.sitemaps.length) sitemapRaw = await loadSitemaps(robotsInfo.sitemaps, args.ua, sitemapLog, refuseSitemap);
   if (!sitemapRaw.size && !args.sitemap) {
     for (const p of ['/sitemap.xml', '/sitemap_index.xml', '/wp-sitemap.xml']) {
       const u = `${site.origin}${p}`;
       if (sitemapLog.some((s) => s.url === u)) continue;
-      sitemapRaw = await loadSitemaps([u], args.ua, sitemapLog);
+      sitemapRaw = await loadSitemaps([u], args.ua, sitemapLog, refuseSitemap);
       if (sitemapRaw.size) break;
     }
   }
@@ -478,9 +486,17 @@ async function crawl(args) {
     queue.push(key);
   };
 
+  // The same limits as for links apply to redirect targets.
+  const refuseTarget = (u) => {
+    if (!inScope(u)) return 'on another host';
+    if (!robots.allowed(u)) { const k = norm(u); if (k && !blocked.has(k)) blocked.set(k, 'redirect'); return 'disallowed by robots.txt'; }
+    if (unsafeLink(u)) { skippedUnsafe.add(norm(u) || u); return 'logout, cart or admin URL'; }
+    return null;
+  };
+
   const newRow = (key, source) => ({
     url: key, source, inSitemap: sitemap.has(key), sitemapLastmod: sitemap.get(key) ?? null,
-    status: null, finalUrl: null, redirectChain: [], redirectHops: 0, error: null, contentType: null, xRobotsTag: null,
+    status: null, finalUrl: null, redirectChain: [], redirectHops: 0, notFollowed: null, error: null, contentType: null, xRobotsTag: null,
     title: null, description: null, canonical: null, canonicalSelf: null, robots: null, noindex: false, lang: null,
     h1Count: null, h1First: null, h2: [], wordCount: null,
     internalLinks: 0, externalLinks: 0, outlinks: [], inboundInternal: 0, clickDepth: null,
@@ -493,6 +509,7 @@ async function crawl(args) {
     row.redirectChain = res.chain;
     row.redirectHops = res.chain.length;
     row.error = res.error;
+    row.notFollowed = res.stopped || null;
     row.contentType = res.headers.get('content-type');
     row.xRobotsTag = res.headers.get('x-robots-tag');
     if (row.xRobotsTag && hasNoindex(row.xRobotsTag)) row.noindex = true;
@@ -500,7 +517,7 @@ async function crawl(args) {
       const fk = inScope(res.finalUrl) ? norm(res.finalUrl) : null;
       if (fk && fk !== row.url) {
         redirectMap.set(row.url, fk);
-        if (!seen.has(fk) && robots.allowed(fk)) {
+        if (!res.stopped && !seen.has(fk) && robots.allowed(fk)) {
           seen.set(fk, 'redirect');
           const r2 = newRow(fk, 'redirect');
           rows.set(fk, r2);
@@ -553,7 +570,7 @@ async function crawl(args) {
         active++;
         const row = newRow(key, seen.get(key));
         rows.set(key, row);
-        const res = await fetchChain(key, args.ua);
+        const res = await fetchChain(key, args.ua, undefined, refuseTarget);
         fill(row, res);
         active--;
         if (process.stderr.isTTY && fetchCount - lastProgress >= 25) { lastProgress = fetchCount; process.stderr.write(`inventory: ${fetchCount} fetched, ${queue.length} queued\n`); }
@@ -622,9 +639,12 @@ function analyse(c) {
   // Status and redirects
   for (const r of rows) {
     if (!r.error && r.status === 200) continue;
+    if (r.notFollowed) continue; // reported below, the target was never requested
     const what = r.error ? r.error : `HTTP ${r.status}`;
     add('error', 'status', `${what}${r.redirectHops ? ` after ${r.redirectHops} redirect(s) to ${r.finalUrl}` : ''}${r.inSitemap ? ' (listed in sitemap)' : ''}`, [r.url]);
   }
+  const stopped = rows.filter((r) => r.notFollowed);
+  if (stopped.length) add('info', 'redirect-not-followed', 'redirect target not requested', stopped.map((r) => `${r.url} → ${r.finalUrl} (${r.notFollowed})`));
   const chains = rows.filter((r) => r.redirectHops > 1);
   if (chains.length) add('warn', 'redirect-chain', 'redirect chain with more than one hop', chains.map((r) => `${r.url} → ${[...r.redirectChain.slice(1).map((h) => h.url), r.finalUrl].join(' → ')} (${r.redirectHops} hops)`));
   const smRedirects = rows.filter((r) => r.inSitemap && r.redirectHops === 1);
@@ -656,6 +676,7 @@ function analyse(c) {
   list('warn', 'canonical-elsewhere', 'canonical points to another URL', pages.filter((r) => r.canonical && r.canonicalSelf === false), (r) => `${r.url} → ${r.canonical}`);
   list('error', 'noindex-in-sitemap', 'sitemap lists a noindex page', rows.filter((r) => r.inSitemap && r.noindex && r.status === 200));
   list('info', 'noindex', 'noindex page not in the sitemap', rows.filter((r) => !r.inSitemap && r.noindex && r.status === 200));
+  list('warn', 'cms-example-page', 'example content of a fresh WordPress installation is online; delete it', pages.filter((r) => /^\/(?:[a-z]{2}\/)?(?:sample-page|hello-world|beispiel-seite|hallo-welt)\/?$/.test(new URL(r.url).pathname)));
   if (c.sitemap.size) {
     list('warn', 'orphan', 'in the sitemap, but no internal link from any crawled page', pages.filter((r) => r.inSitemap && r.inboundInternal === 0 && r.url !== resolve(c.startKey)));
     list('info', 'not-in-sitemap', 'indexable page reached by links but missing from the sitemap', indexable.filter((r) => !r.inSitemap && r.url !== resolve(c.startKey)));

@@ -8,10 +8,12 @@ Builds a page inventory of a live site: discovers URLs from `robots.txt`, the XM
 
 ## Usage
 
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
+
 ```sh
-node scripts/inventory.mjs https://example.com/
-node scripts/inventory.mjs https://example.com/ --max 60 --no-out
-node scripts/inventory.mjs https://example.com/ --sitemap https://example.com/sitemap_index.xml --format json
+node <skills>/site-structure/scripts/inventory.mjs https://example.com/
+node <skills>/site-structure/scripts/inventory.mjs https://example.com/ --max 60 --no-out
+node <skills>/site-structure/scripts/inventory.mjs https://example.com/ --sitemap https://example.com/sitemap_index.xml --format json
 ```
 
 | Option | Values | Default | Effect |
@@ -31,14 +33,14 @@ Without `--out`, files go to `website-builder/structure/inventory-<YYYY-MM-DD>/`
 ## Discovery
 
 1. The start URL is fetched first; its final URL (after redirects) defines the site host.
-2. `robots.txt`: rules of the `*` group and of a group naming this tool are both applied (Allow/Disallow, `*` and `$`, longest match wins). Disallowed URLs are never requested and are listed as `robots-blocked`. A missing file means no rules.
-3. Sitemaps: index files are followed up to three levels and 50 files; `.gz` files are unpacked. URLs on other hosts are skipped.
+2. `robots.txt`: a group naming this tool applies alone, otherwise the `*` group (RFC 9309; Allow/Disallow, `*` and `$`, longest match wins). Disallowed URLs are never requested and are listed as `robots-blocked`. A missing file means no rules.
+3. Sitemaps: index files are followed up to three levels and 50 files; `.gz` files are unpacked. URLs on other hosts are skipped, and so are sitemap files on other hosts unless you pass them with `--sitemap`.
 4. Links: internal `<a>` and `<area>` targets of every fetched HTML page are queued. Links to files (images, PDFs, CSS, JS, archives) count as links but are not fetched. Links with action-like parameters (`add-to-cart`, `action`, `logout`, `_wpnonce`, `replytocom` and similar) and `wp-admin`/`wp-login.php` are skipped.
 5. Without a sitemap, discovery is link crawling from the start page only.
 
 Normalisation: fragments and tracking parameters (`utm_*`, `gclid`, `fbclid` and similar) are stripped. The trailing slash follows the majority of the sitemap URLs and the start page's links (files with an extension are left alone). A URL with a query string that declares a canonical is folded into the canonical (`canonicalisedTo`), so `?ref=` variants don't show up as duplicates.
 
-Redirects are followed by hand (up to 10 hops) and recorded per hop. The target of a redirect becomes its own row; the redirecting URL keeps the chain and the final status.
+Redirects are followed by hand (up to 10 hops) and recorded per hop. A target on another host, disallowed by `robots.txt` or with an action-like URL is recorded but not requested (`redirect-not-followed`). Any other target becomes its own row; the redirecting URL keeps the chain and the final status.
 
 ## Recorded per URL
 
@@ -55,6 +57,7 @@ Word count covers visible text after removing `script`, `style`, `noscript`, `te
 | `duplicate-title`, `duplicate-description` | warn | indexable pages sharing the same value (case-insensitive) |
 | `missing-title`, `missing-description` | warn | |
 | `missing-h1`, `multiple-h1` | warn | |
+| `cms-example-page` | warn | example page or post of a fresh WordPress installation (`/sample-page/`, `/hello-world/`, `/beispiel-seite/`, `/hallo-welt/`) |
 | `redirect-chain` | warn | more than one hop |
 | `canonical-elsewhere` | warn | canonical points to another URL |
 | `orphan` | warn | in the sitemap, but no internal link from any crawled page (only with a sitemap) |
@@ -63,6 +66,7 @@ Word count covers visible text after removing `script`, `style`, `noscript`, `te
 | `title-length` | info | title over 60 or under 15 characters |
 | `description-length` | info | description over 160 or under 50 characters |
 | `thin` | info | fewer than 150 words of visible text |
+| `redirect-not-followed` | info | redirect to another host, a disallowed or an action-like URL; the target was not requested |
 | `sitemap-redirect`, `linked-redirect` | info | sitemap entry or internal links point to a redirecting URL |
 | `not-in-sitemap` | info | indexable page reached by links but missing from the sitemap |
 | `noindex`, `unreachable`, `missing-lang`, `image-alt`, `jsonld-invalid` | info | |

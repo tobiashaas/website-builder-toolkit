@@ -40,6 +40,8 @@ Brand values (colors, fonts, scale, radius, voice) come from the project's brand
 - **No pure `#000` text on pure `#fff`** for long reading; use the darkest neutral token.
 - **Borders, separators and states also work in forced colors.** Windows High Contrast removes `box-shadow` and gradient backgrounds. An input edge or a selected state carried only by a shadow or a background image disappears.
   - Fix: a real `border` or `outline`, or one under `@media (forced-colors: active)` with a system color (`CanvasText`, `ButtonText`, `Highlight`).
+- **`contrast-color()` only where the background is unknown while you write the CSS** (picked in the CMS or by the user). It returns only black or white, so a fixed brand surface keeps the text color from the profile. The specification asks browsers only for the contrast of large text (3:1); measure the rendered pair.
+  - Fix: a static text and background pair first, then the function inside `@supports (color: contrast-color(red)) { … }`. With `var()` inside, a `color` line above it does not work as a fallback (lint `css/contrast-color-fallback`).
 - **Opacity for color is a smell.** `text-white/60` on a photo or gradient has unpredictable contrast; use a defined muted token on a defined surface.
 
 ## Icons
@@ -63,7 +65,7 @@ No framework rules here; apply `site-copy`, its language file (`de.md` or `en.md
 - **Type scale from tokens** (`text-*` mapped to your scale). No arbitrary `text-[17px]`.
 - **Line length 45 to 75 characters for body text** (`max-w-prose` or `max-inline-size: 65ch`).
 - **Variable fonts self-hosted,** one `@font-face` per family with a weight range, `font-display: swap`, preloaded only for the above-the-fold face. No fonts from Google's servers: they cost connections to two other hosts before text can render (lint `perf/google-fonts`).
-- **`font-size-adjust: from-font` on text set in a web font,** so the fallback font takes the same x-height and the text does not jump when the web font arrives.
+- **`font-size-adjust: <number>` on text set in a web font,** with the web font's own aspect value (x-height ÷ em, from the font file). The fallback font then takes the same x-height and the text jumps less when the web font arrives. Do not use `from-font` for this: while the web font loads, it takes the value of the fallback font and changes nothing.
 - **`text-wrap: balance` on headings, `pretty` on paragraphs** where supported. Not on `*` (it costs layout time), and no `balance` on an element with a visible background or border: the box keeps its width and shows a gap at the end.
 
 ## Layout

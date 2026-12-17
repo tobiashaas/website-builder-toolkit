@@ -19,8 +19,10 @@ This is the one place that sets them; other skills point here.
 ## After every pass
 
 1. Re-render the changed area at the short set of widths.
-2. Run `node <site-audit>/scripts/slop-lint.mjs <changed paths> --brand <brand.md> [--direction <direction.md>] [--adapter …] [--lang …]`.
+2. Run `node <skills>/site-audit/scripts/slop-lint.mjs <changed paths> --brand <brand.md> [--direction <direction.md>] [--adapter …] [--lang …]`.
 3. Fix errors before starting the next pass.
+
+`<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
 
 ## Before handing over
 
@@ -34,7 +36,7 @@ Re-read the prohibitions in `site-design` first, then run this as a separate rev
 `render-check` renders the live URL in the local Chrome (Node 22+) at every width above and measures overflow (1.4.10), text contrast over the real background, gradient text, endless animations, alt text, image priority (largest image of the first viewport), accessible names, 24 px targets, zoom lock and console errors; screenshots and `report.md` go to `website-builder/reports/<date>-<slug>-render/`. Exit 1 means an error-level finding. Fix those and check every `manual` finding by hand. Details: `scripts/README.md`.
 
 ```
-node scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--css-effect]
+node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--css-effect]
 ```
 
 **CSS** (when CSS was written or changed)
@@ -60,11 +62,12 @@ node scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--directio
 - [ ] Fonts load from one source; each weight used is actually loaded.
 
 **SEO** (pages that should rank)
-- [ ] `site-seo` check passed: `node ../site-seo/scripts/seo-check.mjs <url> --brand website-builder/brand.md`.
+- [ ] `site-seo` check passed: `node <skills>/site-seo/scripts/seo-check.mjs <url> --brand website-builder/brand.md`.
 
 **Content**
 - [ ] Every number, name and claim traced to the profile's facts table.
 - [ ] No placeholder text, no typos, consistent capitalization.
+- [ ] No claim contradicts another one on the site. Compare delivery, availability, guarantees, prices and opening hours across hero, footer, pop-ups, FAQ and offer pages ("open all week" in the hero, "closed on Mondays" in the footer). The profile's facts table decides; if it is silent, ask.
 - [ ] Metadata, page titles, social preview image correct.
 
 **Motion** (if anything moves)

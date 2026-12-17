@@ -1,6 +1,6 @@
 # English copy: tells and conventions
 
-Load this when the copy is English. The brand profile decides voice and banned words; this file lists what currently reads as generated. What reads as generated keeps shifting, so treat the list as a floor and check recent discussion of AI writing tells when in doubt. Lint: `node <site-audit>/scripts/slop-lint.mjs <paths> --lang en`.
+Load this when the copy is English. The brand profile decides voice and banned words; this file lists what currently reads as generated. What reads as generated keeps shifting, so treat the list as a floor and check recent discussion of AI writing tells when in doubt. Lint: `node <skills>/site-audit/scripts/slop-lint.mjs <paths> --lang en` (`<skills>`: the folder that holds the skill folders).
 
 ## Words and phrases that read as generated
 

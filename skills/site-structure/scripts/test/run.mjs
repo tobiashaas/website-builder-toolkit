@@ -242,6 +242,38 @@ await run([`${B}/`, '--out', explicitOut, '--delay', '0']);
 test('--out writes to the given folder', () => assert(fs.existsSync(path.join(explicitOut, 'report.md')), 'report.md missing'));
 fs.rmSync(proj, { recursive: true, force: true });
 
+// ---------------- site C: limits of the crawler ----------------
+// Foreign host on 127.0.0.1, site on localhost: different host names, same machine.
+const foreignHits = [], siteHits = [];
+const foreign = await new Promise((r) => { const s = http.createServer((q, a) => { foreignHits.push(q.url); a.end('<h1>Foreign</h1>'); }); s.listen(0, '127.0.0.1', () => r(s)); });
+const F = `http://127.0.0.1:${foreign.address().port}`;
+const siteC = await new Promise((r) => { const s = http.createServer((q, a) => {
+  siteHits.push(q.url);
+  const go = { '/away/': `${F}/landing/`, '/to-private/': '/private/', '/to-logout/': '/account/?action=logout', '/fine/': '/target/' }[q.url];
+  if (go) { a.writeHead(302, { location: go }); a.end(); return; }
+  const origin = `http://${q.headers.host}`;
+  const page = (b) => { a.writeHead(200, { 'content-type': 'text/html' }); a.end(`<!doctype html><title>C</title><h1>C</h1>${b}`); };
+  if (q.url === '/robots.txt') { a.end(`User-agent: *\nDisallow: /open/\n\nUser-agent: website-builder-toolkit-inventory\nDisallow: /private/\n\nSitemap: ${origin}/index.xml\nSitemap: ${F}/listed.xml\n`); return; }
+  if (q.url === '/index.xml') { a.end(`<sitemapindex><sitemap><loc>${F}/child.xml</loc></sitemap><sitemap><loc>${origin}/own.xml</loc></sitemap></sitemapindex>`); return; }
+  if (q.url === '/own.xml') { a.end(`<urlset><url><loc>${origin}/open/</loc></url></urlset>`); return; }
+  if (q.url === '/') { page('<a href="/away/">a</a><a href="/to-private/">b</a><a href="/to-logout/">c</a><a href="/fine/">d</a><a href="/sample-page/">e</a><a href="/blog/hello-world/">f</a>'); return; }
+  page('');
+}); s.listen(0, 'localhost', () => r(s)); });
+const C = `http://localhost:${siteC.address().port}`;
+const c = await run([`${C}/`, '--format', 'json', ...fast]);
+test('site C: no request to the other host (redirect, robots.txt sitemap, sitemap index)', () => assert(foreignHits.length === 0, JSON.stringify(foreignHits)));
+test('site C: redirects to disallowed and logout URLs are not followed', () => assert(!siteHits.some((u) => u.startsWith('/private') || u.startsWith('/account')), JSON.stringify(siteHits)));
+test('site C: the three stopped redirects are listed, not reported as errors', () => {
+  const hit = c.json.findings.filter((x) => x.check === 'redirect-not-followed');
+  assert(hit.length === 1 && hit[0].urls.length === 3, JSON.stringify(hit));
+  assert(!c.json.findings.some((x) => x.check === 'status'), JSON.stringify(c.json.findings.filter((x) => x.check === 'status')));
+});
+test('site C: WordPress example page is listed, a post with a similar path is not', () => { const hit = c.json.findings.filter((x) => x.check === 'cms-example-page'); assert(hit.length === 1 && hit[0].urls.length === 1 && /\/sample-page\//.test(hit[0].urls[0]), JSON.stringify(hit)); });
+test('site C: a normal redirect is still followed', () => assert(siteHits.includes('/target/'), JSON.stringify(siteHits)));
+test('site C: the own robots.txt group applies alone', () => assert(siteHits.includes('/open/'), JSON.stringify(siteHits)));
+foreign.close();
+siteC.close();
+
 serverA.close();
 serverB.close();
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Navigation</title>
+<style>
+  .nav li:hover > ul { display: block; }
+  .badge { color: #111; color: contrast-color(var(--badge-bg)); }
+  .chip { color: contrast-color(#e02424); }
+  .theme { --on-surface: contrast-color(var(--surface)); }
+  @supports not (color: contrast-color(red)) { .tag { color: contrast-color(red); } }
+</style>
+</head>
+<body>
+<nav aria-label="Primary">
+  <ul role="menubar">
+    <li role="none"><a role="menuitem" href="/services">Services</a></li>
+    <li role="none"><a role="menuitem" href="/about">About</a></li>
+  </ul>
+</nav>
+<nav aria-label="Secondary">
+  <ul>
+    <li><a href="#">Repairs</a>
+      <ul><li><a href="/repairs/roof">Roof</a></li></ul>
+    </li>
+    <li><a href="#" aria-haspopup="true">Team</a></li>
+  </ul>
+</nav>
+</body>
+</html>

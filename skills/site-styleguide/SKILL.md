@@ -45,7 +45,7 @@ A design pass leaves literals behind (`#121212`, `rgb(18 18 18 / 72%)`, `17px`).
 ## 4. Compute, never estimate
 
 - **Colour.** Base colour as hex, each shade as lightness and chroma (OKLCH), hue only at the base. Check each shade against the sRGB gamut; the browser clips what is outside, and the rendered colour then differs from the documented one.
-- **Contrast.** One row per pair the design really uses, ratio to two decimals, with a verdict. Use `node ../site-accessibility/scripts/contrast.mjs`. Compose text with alpha over its background before measuring.
+- **Contrast.** One row per pair the design really uses, ratio to two decimals, with a verdict. Use `node <skills>/site-accessibility/scripts/contrast.mjs` (`<skills>`: the folder that holds the skill folders). Compose text with alpha over its background before measuring.
   - Every surface gets its own rows. A colour that passes on dark can fail on light.
   - Include hover colours and link against body text (WCAG 1.4.1). When that pair fails, the fix is almost always an underline, not another colour.
   - No cross product. Pairs the design does not use produce false alarms.

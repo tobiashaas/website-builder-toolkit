@@ -25,10 +25,10 @@ Output: `website-builder/structure.md` from [template.md](template.md) (create t
 
 ## 1. Inventory (existing sites)
 
-Run the crawler from this skill's folder:
+Run the crawler. `<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
 
 ```
-node scripts/inventory.mjs https://example.com --max 500
+node <skills>/site-structure/scripts/inventory.mjs https://example.com --max 500
 ```
 
 It reads robots.txt and the sitemap (or crawls when there is none) and writes `website-builder/structure/inventory-<date>/` with one row per URL: status, redirects, title, description, canonical, H1, word count, internal links, click depth, JSON-LD types, and findings such as duplicate titles, orphans, deep pages, noindex pages in the sitemap and redirect chains. Details: `scripts/README.md`.

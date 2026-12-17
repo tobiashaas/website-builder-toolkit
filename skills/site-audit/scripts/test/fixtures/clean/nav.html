@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Navigation</title>
+<style>
+  .nav li:hover > ul, .nav li:focus-within > ul { display: block; }
+  .card:hover .caption { opacity: 1; }
+  .badge { color: #111; background-color: #fff; }
+  @supports (color: contrast-color(red)) {
+    .badge { background-color: var(--cms-surface, #fff); color: contrast-color(var(--cms-surface, #fff)); }
+  }
+  .chip { color: #fff; color: contrast-color(#0a3d62); }
+</style>
+</head>
+<body>
+<nav aria-label="Primary">
+  <ul>
+    <li><a href="/services" aria-current="page">Services</a>
+      <button type="button" aria-expanded="false" aria-controls="sub">Show services</button>
+      <ul id="sub"><li><a href="/services/roof">Roof</a></li></ul>
+    </li>
+    <li><button type="button" popovertarget="more">More</button>
+      <ul id="more" popover><li><a href="/about">About</a></li></ul>
+    </li>
+  </ul>
+  <button type="button" aria-haspopup="menu" aria-expanded="false">Account</button>
+  <div role="menu"><button type="button" role="menuitem">Sign out</button></div>
+</nav>
+<nav aria-label="Footer"><a href="#">Back to top</a></nav>
+<ul role="menu"><li role="menuitem"><a href="/outside">Outside a navigation</a></li></ul>
+</body>
+</html>
