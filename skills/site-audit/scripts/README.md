@@ -196,7 +196,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `copy/hype-word` | error | core | Hype word. | Say what the product does, concretely: the task, the number, the result. |
 | `copy/soft-hype-word` | warn | core | Inflated word that usually hides a missing specific. | Replace with the concrete claim (what changes, for whom, by how much) or delete. |
 | `copy/ai-phrase` | warn | core | Stock phrase typical of generated copy. | Start with the reader's situation or the concrete offer; cut the throat-clearing. |
-| `copy/staccato-slogan` | warn | core | Slogan made of clipped sentences ("Get found. Get chosen. Get growing."). | One sentence that says what the reader gets, with a reason or a number. |
+| `copy/staccato-slogan` | warn | core | Slogan made of clipped sentences ("Plan better. Plan faster. Plan together."). | One sentence that says what the reader gets, with a reason or a number. |
 | `copy/numbered-label` | warn | core | Numbered labels ("01 / Service", "02 · Delivery") on content that has no order. | Drop the numbers. Keep them only where the reader does the steps in that order. |
 | `copy/greeting-headline` | warn | core | Greeting as a headline ("Welcome back"). | Lead with the most useful information or the next action, not a greeting. |
 | `copy/placeholder-content` | error | core | Placeholder content left in. | Replace with real content from the brand profile or the user; never ship filler names or numbers. |

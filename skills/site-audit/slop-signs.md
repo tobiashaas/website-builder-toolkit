@@ -45,7 +45,7 @@ Walk every group. Note each sign with where it lives (file and line, or screen r
 
 - Greeting headlines ("Welcome back!") **(lint)** → the page or period as the title
 - Exclamation marks in headings and buttons **(lint)** → plain statement
-- Clipped slogans ("Get found. Get chosen. Get growing.", "Two services. One mission.", "Built by X, for X") **(lint)** → one sentence with a reason or a number
+- Clipped slogans ("Plan better. Plan faster. Plan together.", "Three tools. One goal.", "Built by X, for X") **(lint)** → one sentence with a reason or a number
 - Numbered labels ("01 / Service") on content without an order **(lint)** → no number; keep it for real steps
 - Hype words: supercharge, seamless, unlock, revolutionize, next level, cutting-edge, world-class **(lint)** → what the thing does
 - Changes without a reference ("+12%") **(lint, info)** → "+12 % vs last month"

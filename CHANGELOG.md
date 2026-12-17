@@ -19,6 +19,7 @@ Fixes from the same review
 - `inventory`, `seo-check`: a `robots.txt` group for this crawler applies alone and is no longer mixed with the `*` group.
 - `inventory`: redirects and sitemap files no longer lead the crawler to other hosts, disallowed URLs or action links.
 - `contrast`: reads `oklch()`.
+- `contrast`: option `--apca` removed. Its formula has license terms of its own that don't fit this MIT repository, and the value was informational only.
 - `font-size-adjust: from-font` removed; it does nothing while the web font loads. The rule now asks for the web font's aspect value.
 - `contrast`: a note for dark text on a mid-lightness fill, which passes the formula and still reads poorly, with a darker fill for white text.
 

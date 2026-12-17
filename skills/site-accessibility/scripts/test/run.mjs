@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Tobias Haas
 //
 // Test runner for contrast.mjs: runs the CLI on known pairs and brand fixtures,
-// checks ratios, pass/fail, suggestions, APCA values and exit codes.
+// checks ratios, pass/fail, suggestions and exit codes.
 // Usage: node scripts/test/run.mjs
 
 import { spawnSync } from 'node:child_process';
@@ -161,19 +161,6 @@ test('dark text on a mid-lightness fill passes with a note and a darker fill', (
 });
 test('no note on light fills, for white text and for UI colors', () => {
   for (const a of [['#111111', '#ffd400'], ['#ffffff', '#1d4ed8'], ['#111111', '#4575f3', '--kind', 'ui']]) assert(!/note:/.test(run(a).stdout), a.join(' '));
-});
-
-// ---------------- APCA (reference values from apca-w3 0.1.9, 0.0.98G-4g) ----------------
-const apca = [['#888888', '#ffffff', 63.1], ['#ffffff', '#888888', -68.5], ['#000000', '#ffffff', 106.0], ['#ffffff', '#000000', -107.9], ['#1e4d3a', '#e8dcc4', 72.2]];
-for (const [t, b, lc] of apca) {
-  test(`APCA ${t} on ${b} = Lc ${lc}`, () => {
-    const res = pair(t, b, '--apca').json.results[0];
-    assert(near(res.apcaLc, lc, 0.11), `Lc ${res.apcaLc}`);
-  });
-}
-test('APCA is labelled informational in text output', () => {
-  const r = run(['#000', '#fff', '--apca']);
-  assert(/informational/.test(r.stdout) && /not a WCAG 2\.2 requirement/.test(r.stdout), r.stdout);
 });
 
 // ---------------- brand matrix ----------------

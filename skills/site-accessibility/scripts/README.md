@@ -68,7 +68,6 @@ An accent that is also used as link or button text belongs in the text check: gi
 | `--level` | `aa`, `aaa` | `aa`, or `contrast:` in the brand profile | level that decides the exit code; `ui` stays 3:1 at both levels |
 | `--brand <file>` | path | auto-detected | brand matrix instead of one pair |
 | `--suggest` | flag | off | for each failing pair, the nearest darker and lighter shade of the foreground that passes AA, plus AAA with `--level aaa` |
-| `--apca` | flag | off | also print the APCA Lc value |
 | `--format` | `text`, `json` | `text` | output format |
 
 A brand profile can set the default level with one front-matter line: `contrast: aaa` (7:1 for body text). `--level` wins.
@@ -81,13 +80,9 @@ A brand profile can set the default level with one front-matter line: `contrast:
 
 Text pairs that pass with dark text on a fill of relative luminance 0.18 to 0.37 get a note and `midFill`, a darker shade of the fill on which white text reaches the level. It never changes pass/fail or the exit code. Why: `docs/EVIDENCE.md`.
 
-### APCA
-
-`--apca` prints the APCA Lc value from the published APCA-W3 constants 0.0.98G-4g (text first, background second; negative for light text on dark). It is informational only. APCA is not part of WCAG 2.2 and not a conformance requirement; pass/fail and the exit code never depend on it.
-
 ## Output and exit codes
 
-`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, apcaLc?, midFill?, suggestions? }], summary: { checked, failed } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured.
+`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, midFill?, suggestions? }], summary: { checked, failed } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured.
 
 Exit codes: `0` every checked pair passes the required level, `1` at least one fails, `2` usage error (bad color, option or brand file; no colors and no brand profile found).
 
@@ -97,7 +92,7 @@ Exit codes: `0` every checked pair passes the required level, `1` at least one f
 node scripts/test/run.mjs
 ```
 
-Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color syntax, compositing, levels, suggestions, APCA reference values from `apca-w3` 0.1.9, brand fixtures and auto-detection.
+Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color syntax, compositing, levels, suggestions, brand fixtures and auto-detection.
 
 ## Known limitations
 

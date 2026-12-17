@@ -265,7 +265,7 @@ const RULES = [
       { scope: 'text', re: (env) => langRe(env, LISTS.aiPhraseDe, LISTS.aiPhraseEn) },
     ] },
   { id: 'copy/staccato-slogan', severity: 'warn',
-    message: 'Slogan made of clipped sentences ("Get found. Get chosen. Get growing.").',
+    message: 'Slogan made of clipped sentences ("Plan better. Plan faster. Plan together.").',
     fix: 'One sentence that says what the reader gets, with a reason or a number.',
     detect: [
       // Three or more sentences of one to three words, or two that start with the same word.

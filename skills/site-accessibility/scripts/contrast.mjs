@@ -6,7 +6,7 @@
 // Node 18+, zero dependencies. Usage: scripts/README.md
 //
 //   node scripts/contrast.mjs <fg> [bg] [--bg <color>] [--kind text|large|ui] [--level aa|aaa]
-//        [--suggest] [--apca] [--format text|json]
+//        [--suggest] [--format text|json]
 //   node scripts/contrast.mjs --brand website-builder/brand.md [--level aa|aaa] [--suggest]
 
 import fs from 'node:fs';
@@ -135,37 +135,6 @@ function ratio(a, b) {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
-
-// ---------------------------------------------------------------------------
-// APCA-W3 0.0.98G-4g (informational only, not a WCAG 2.2 requirement)
-// Constants from the published apca-w3 reference (Myndex, SAPC-8, 0.0.98G-4g).
-// ---------------------------------------------------------------------------
-const SA98G = {
-  mainTRC: 2.4, sRco: 0.2126729, sGco: 0.7151522, sBco: 0.072175,
-  normBG: 0.56, normTXT: 0.57, revTXT: 0.62, revBG: 0.65,
-  blkThrs: 0.022, blkClmp: 1.414, scaleBoW: 1.14, scaleWoB: 1.14,
-  loBoWoffset: 0.027, loWoBoffset: 0.027, deltaYmin: 0.0005, loClip: 0.1,
-};
-function apcaY(c) {
-  const lin = (v) => Math.pow(clamp(v, 0, 255) / 255, SA98G.mainTRC);
-  return SA98G.sRco * lin(c.r) + SA98G.sGco * lin(c.g) + SA98G.sBco * lin(c.b);
-}
-function apcaLc(text, bg) {
-  let t = apcaY(text);
-  let b = apcaY(bg);
-  if (t <= SA98G.blkThrs) t += Math.pow(SA98G.blkThrs - t, SA98G.blkClmp);
-  if (b <= SA98G.blkThrs) b += Math.pow(SA98G.blkThrs - b, SA98G.blkClmp);
-  if (Math.abs(b - t) < SA98G.deltaYmin) return 0;
-  let out;
-  if (b > t) {
-    const sapc = (Math.pow(b, SA98G.normBG) - Math.pow(t, SA98G.normTXT)) * SA98G.scaleBoW;
-    out = sapc < SA98G.loClip ? 0 : sapc - SA98G.loBoWoffset;
-  } else {
-    const sapc = (Math.pow(b, SA98G.revBG) - Math.pow(t, SA98G.revTXT)) * SA98G.scaleWoB;
-    out = sapc > -SA98G.loClip ? 0 : sapc + SA98G.loWoBoffset;
-  }
-  return out * 100;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +329,6 @@ function check(fg, bg, opts, meta = {}) {
     ratio: r, ratioText: fmtRatio(r), checks, required: { check: key, min: minFor(key) }, pass: checks[key],
   };
   if (fg.a < 1 || bg.a < 1) res.composited = true;
-  if (opts.apca) res.apcaLc = +apcaLc(shown, base).toFixed(1);
   // Mid-lightness fill: dark text passes by the formula, white fails, and the dark text still reads poorly.
   const lum = luminance(base);
   if (res.pass && res.kind !== 'ui' && luminance(shown) < lum && lum > 0.18 && lum < 0.37) {
@@ -403,7 +371,6 @@ function printPair(res, opts) {
     const mark = l.key === res.required.check ? '  <- required' : '';
     lines.push(`  ${pad(l.label, 16)} ${pad(`${l.min}:1`, 6)} ${res.checks[l.key] ? 'pass' : 'FAIL'}  (${l.sc})${mark}`);
   }
-  if (res.apcaLc !== undefined) lines.push(`  APCA Lc ${res.apcaLc}  (informational, APCA-W3 0.0.98G-4g; not a WCAG 2.2 requirement)`);
   lines.push(...midFillLines(res), ...suggestionLines(res));
   return lines.join('\n');
 }
@@ -424,7 +391,7 @@ function printMatrix(results, pal, file, opts, mode) {
   const w = Math.max(...results.map((r) => `${r.fg} on ${r.bg}`.length), 10);
   for (const r of results) {
     const kind = r.kind === 'ui' ? 'ui' : r.kind === 'large' ? 'large' : 'text';
-    lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}${r.apcaLc !== undefined ? `  Lc ${r.apcaLc}` : ''}`);
+    lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}`);
     lines.push(...midFillLines(r), ...suggestionLines(r));
   }
   return lines.join('\n');
@@ -447,13 +414,12 @@ Options:
   --kind text|large|ui  what the pair is used for (default text)
   --level aa|aaa        level that decides the exit code (default aa, or contrast: in the brand profile)
   --suggest             nearest darker/lighter shade of the foreground that passes
-  --apca                also print APCA Lc (informational, not a WCAG 2.2 requirement)
   --format text|json    output format (default text)
 `);
   process.exit(2);
 }
 function parseArgs(argv) {
-  const a = { pos: [], bg: null, kind: 'text', level: null, suggest: false, apca: false, format: 'text', brand: null };
+  const a = { pos: [], bg: null, kind: 'text', level: null, suggest: false, format: 'text', brand: null };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     const val = () => { const eq = x.indexOf('='); if (eq > 0) return x.slice(eq + 1); if (i + 1 >= argv.length) usage(`${x} needs a value`); return argv[++i]; };
@@ -464,7 +430,6 @@ function parseArgs(argv) {
     else if (name === '--format') a.format = val();
     else if (name === '--brand') a.brand = val();
     else if (x === '--suggest') a.suggest = true;
-    else if (x === '--apca') a.apca = true;
     else if (x === '-h' || x === '--help') usage();
     else if (x.startsWith('--')) usage(`unknown option ${x}`);
     else a.pos.push(x);
@@ -481,7 +446,7 @@ function main() {
   const page = parseColor(args.bg ?? '#ffffff');
   if (!page) usage(`cannot parse --bg "${args.bg}"`);
   const pageOpaque = page.a < 1 ? over(page, { r: 255, g: 255, b: 255, a: 1 }) : page;
-  const opts = { page: pageOpaque, kind: args.kind, level: args.level || 'aa', suggest: args.suggest, apca: args.apca };
+  const opts = { page: pageOpaque, kind: args.kind, level: args.level || 'aa', suggest: args.suggest };
   const json = args.format === 'json';
 
   if (args.pos.length) {

@@ -67,7 +67,7 @@ node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--l
 **Content**
 - [ ] Every number, name and claim traced to the profile's facts table.
 - [ ] No placeholder text, no typos, consistent capitalization.
-- [ ] No claim contradicts another one on the site. Compare delivery, availability, guarantees, prices and opening hours across hero, footer, pop-ups, FAQ and offer pages ("UK delivery" in the hero, "local customers only" in the pop-up). The profile's facts table decides; if it is silent, ask.
+- [ ] No claim contradicts another one on the site. Compare delivery, availability, guarantees, prices and opening hours across hero, footer, pop-ups, FAQ and offer pages ("open all week" in the hero, "closed on Mondays" in the footer). The profile's facts table decides; if it is silent, ask.
 - [ ] Metadata, page titles, social preview image correct.
 
 **Motion** (if anything moves)
