@@ -1,6 +1,6 @@
 ---
 name: site-etch
-description: "Apply the toolkit rules on sites built with Etch for WordPress: where styles belong, safe write paths through the etch API, not clobbering builder edits, verifying on the rendered frontend. Use whenever an agent reads or writes an Etch site; build mechanics come from the Etch docs and Kevin Geary's toolkit."
+description: "Toolkit rules for sites built with Etch for WordPress: where styles belong, native elements, safe write paths, not clobbering builder edits. Use whenever an agent reads or writes an Etch site."
 license: CC-BY-4.0
 ---
 
@@ -9,7 +9,7 @@ license: CC-BY-4.0
 
 **Use this if** the site is built with Etch, the visual development environment for WordPress, and an agent reads or writes the site through Etch's own API (the Etch Connector and the `etch.*` bridge) or through the Etch REST API. This adapter does not teach the build mechanics; for those, use Kevin Geary's Agentic Toolkit for Etch (<https://github.com/kevingeary/gearyco-agentic-toolkit-for-etch>) and the Etch documentation (<https://docs.etchwp.com/>). What follows is where the design passes land in Etch, which write paths are safe, and how to avoid destroying work the user did in the builder. Most Etch sites run Automatic.css; read the `site-acss` skill alongside this file when they do.
 
-Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (the brand profile (template in the `site-brand` skill)). In an Etch plus ACSS project they live in the ACSS dashboard; in a plain Etch project they live in one global variables stylesheet. Never in component classes.
+Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). In an Etch plus ACSS project they live in the ACSS dashboard; in a plain Etch project they live in one global variables stylesheet. Never in component classes.
 
 ## Safe write paths
 
@@ -39,46 +39,15 @@ Etch elements are real HTML plus Etch-managed behavior. Ignoring them produces d
 - **Use the Etch element for its job.** Headings are Heading, paragraphs are Text, links are Anchor, media-library images are Dynamic Image, icons and logos are SVG. A plain Div has no defaults and no meaning; use it only to group children when nothing below fits, and give it a class with a reason.
 - **Structure is section > container > content.** A new Section arrives with a Container inside. Etch already makes sections a centered flex column and containers `inline-size: 100%`, `max-inline-size: var(--content-width)`, centered, flex column, all at zero specificity. Do not re-declare any of it.
   - With ACSS: top-level sections get block padding and the gutter from the dashboard; Automatic Spacing (when enabled) puts `--container-gap` between a section's child divs and `--content-gap` inside them. Deviations go through `--section-space-*` or the gap tokens on the section's class.
-  - Without ACSS: sections have no padding and no gutter. Set both once globally (see the how-to below), never per section.
+  - Without ACSS: sections have no padding and no gutter. Set both once globally (how-to linked in `elements.md`), never per section.
   - Sections are the top level of a document: no `main` or wrapper div around them. Several containers in one section are fine for separate content groups.
 - **Set the semantic tag on the element instead of adding wrappers.** Any element can change its tag: `header`, `footer`, `nav`, `article`, `aside`, `ul`/`ol`/`li`, `figure`/`figcaption`. Do not use the deprecated Flex Div (`data-etch-element="flex-div"`).
 - **Anchor navigates, button acts.** Etch has no Button element by design. An on-page action (open a dialog, advance a slide) is a Text or Div with its tag set to `button`; a CTA to a URL is an Anchor with ACSS `btn--*`. Never `a href="#"` with a click handler.
 - **Headings follow the outline, not the size.** One `h1` per page, in the first section; each section opens with a heading one level down. Visual size comes from a class. Inside a component, the level is a select prop on a Dynamic Element.
 - **Repeat with loops, reuse with components.** Three similar cards are one card component inside a Loop, not three copies. Collections are a `ul` with the loop around the `li`. Free-form inner content goes into a slot, not into a growing list of props.
-- **Check Etch's native components and patterns before hand-building a widget** (accordion, carousel, nav, dialog, off-canvas). They ship with their CSS, JS and keyboard behavior and paste in through the clipboard API. Some are listed but marked planned; read the page before promising one.
+- **Check Etch's native components and patterns before hand-building a widget** (accordion, carousel, nav, dialog, off-canvas; tabs are not native yet). They ship with their CSS, JS and keyboard behavior and paste in through the clipboard API. Some are listed but marked planned; read the native components page (linked in `elements.md`) before promising one. A widget built by hand follows the keyboard and ARIA items of the `site-accessibility` checklist.
 
-| Content need | Etch element (block type) | Notes |
-|---|---|---|
-| Page section | Section: `etch/element`, tag `section`, `data-etch-element="section"` | Comes with a Container. ACSS supplies padding and gutter. |
-| Content width wrapper | Container: `etch/element`, tag `div`, `data-etch-element="container"` | Width and centering are built in; no `max-width` in its class. Has no gutter, so keep it inside a section. |
-| Grid of cards | `etch/element` tag `ul` (or `div` for unrelated panels) with a grid class | Its own block (`.feature-list`), not `__grid`. Grid on this parent; the Loop sits inside it. |
-| Card | Component instance (`etch/component`), root tag `li` or `article` | Root via Dynamic Element (`etch/dynamic-element`, `<etch:element tag={props.tag}>`) when used inside and outside lists. |
-| Heading | Heading: `etch/element` tag `h1`–`h6` (default `h2`) | Text in an `etch/text` child. Level by outline. |
-| Paragraph | Text: `etch/element` tag `p` with an `etch/text` child | One paragraph per element. Never several paragraphs in one Text. |
-| Rich text | HTML element: `etch/raw-html` (`<etch:html />`) bound to the field | Only for HTML from the database or a prop. Post content in templates: `{@post-content}` (`etch/post-content`). Static copy is built from Heading and Text. |
-| List | `etch/element` tag `ul`/`ol` with List Item (`li`) children | Add `role="list"` when list styles are removed. |
-| Image | Dynamic Image: `etch/dynamic-image` (`<etch:img mediaId=… />`) | Alt, `srcset`, `sizes` from the media library. Plain Image (`etch/element` tag `img`) only for non-library sources. |
-| Figure with caption | `etch/element` tag `figure` > Dynamic Image + Text with tag `figcaption` | No dedicated element; never a caption in a bare `div`. |
-| Video | iFrame (`etch/element` tag `iframe`) for embeds; tag `video` for self-hosted | iFrame defaults to full width, 16:9. Set `title`. The docs page is thin; check it for updates. |
-| Icon | SVG: `etch/svg` (`<etch:svg />`) | `stripColors` for monochrome icons so they take `currentColor`; never on multi-color logos. No icon fonts. |
-| Button / CTA | Anchor (tag `a`) to navigate; Text or Div with tag `button` to act | ACSS `btn--*`, not own button classes. |
-| Text link | Anchor inside a Text element | Real `href`. |
-| Navigation | Basic Nav / Advanced Nav native component; else tag `nav` > `ul` > `li` > Anchor | Native nav reads its items from a loop in the Loop Manager; edit the loop, not the markup. |
-| Accordion / FAQ | Accordion native component (pattern) | Answers go in a slot. Prefer it over a hand-rolled `details` stack. |
-| Tabs | None yet (marked planned in the docs) | Check docs and patterns first; otherwise a component with real `button` tabs and ARIA roles. |
-| Slider | Carousel, Logo Carousel or Scroll Snap native component | Slides from a Loop when the content repeats. |
-| Form | The form plugin's block (passed through untouched) or its shortcode in an `etch/text` node | No native form element. A hand-written `form` needs labels, a backend and spam protection. |
-| Posts / CPT items | Loop: `etch/loop` (`{#loop name as item}`) | Ghost element, no DOM. Query in the Loop Manager (WP Query, terms, users, JSON); templates use the main query. |
-| Conditional content | Condition: `etch/condition` (`{#if …}`) | Ghost element. No else branch and no inline fallbacks: write the negated condition as a second block. Not for defensive checks. |
-| Reusable pattern | Component: `etch/component`; slots `{@slot name}` (`etch/slot-placeholder`, filled by `etch/slot-content`) | Content as props; variants as a select prop on a `data-*` attribute, not class names built from props. |
-
-**Before writing, look it up.** When an element, attribute or block type is not in this table, read the Etch docs page, or check Kevin Geary's markup reference (<https://github.com/kevingeary/gearyco-agentic-toolkit-for-etch>), instead of guessing:
-
-- Elements, all under `https://docs.etchwp.com/elements/`: `overview`, `section`, `container`, `div`, `text`, `heading`, `anchor`, `image`, `dynamic-image`, `svg`, `iframe`, `html`, `element` (Dynamic Element)
-- Loops and conditions: <https://docs.etchwp.com/elements/loop>, <https://docs.etchwp.com/loops/basic-loops>, <https://docs.etchwp.com/elements/condition>, <https://docs.etchwp.com/conditional-logic/intro-to-conditional-logic>
-- Components: <https://docs.etchwp.com/components/intro-components>, <https://docs.etchwp.com/components/slots>, native components <https://docs.etchwp.com/components-native/overview>, patterns <https://patterns.etchwp.com/>
-- Third-party blocks (forms): <https://docs.etchwp.com/gutenberg/passthrough>; section defaults without ACSS: <https://docs.etchwp.com/how-to/basics/how-to-set-global-section-styles>
-- ACSS on sections and containers: <https://docs.automaticcss.com/spacing/section-spacing>, <https://docs.automaticcss.com/spacing/automatic-spacing>, <https://docs.automaticcss.com/dimension/content-width>
+**Before adding or changing an element, read [`elements.md`](elements.md):** the Etch element for every content need (section, grid, card, image, figure, video, icon, button, navigation, accordion, tabs, slider, form, loop, condition, component) with its name in the data, and the docs page to read when a need is not listed. Never guess an element or attribute name.
 
 ## Where styles belong
 

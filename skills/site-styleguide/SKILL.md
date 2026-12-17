@@ -1,6 +1,6 @@
 ---
 name: site-styleguide
-description: "Build, check or update the styleguide of an Automatic.css (ACSS) project: a worksheet whose values someone types into the ACSS dashboard, optionally mirrored in the design tool. Use when the user asks for a styleguide, design tokens or dashboard values, or asks whether the styleguide still matches after a design change (new font, new surface colour, new component)."
+description: "Build, check or update the styleguide of an Automatic.css project as values for the ACSS dashboard. Use when asked for a styleguide, design tokens or dashboard values, or whether the styleguide still matches after a design change."
 license: CC-BY-4.0
 ---
 

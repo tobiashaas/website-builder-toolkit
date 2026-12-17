@@ -1,6 +1,6 @@
 ---
 name: site-brand
-description: "Create or update the brand profile (brand.md) that every toolkit skill and slop-lint read: colors, type, shape, imagery, motion stance, voice, banned words, facts with sources and claims never to make. Use when a project has no brand.md, when starting work for a new brand or client, when existing guidelines (brand guide, website, style sheets, docs) should become a profile, when the user wants to define or update a voice or design language, or at the end of a session to turn the user's corrections into rules of the profile (\"learn from this session\", \"remember my corrections\")."
+description: "Create or update the brand profile (website-builder/brand.md) that every toolkit skill reads. Use when a project has no profile, when guidelines or a website should become one, when voice or design language changes, or to turn the user's corrections of a session into rules (\"learn from this session\")."
 license: CC-BY-4.0
 ---
 

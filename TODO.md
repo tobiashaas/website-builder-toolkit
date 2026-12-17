@@ -4,6 +4,7 @@ State after 0.8.0 (2026-12-18). Items move to `CHANGELOG.md` when done. Changes 
 
 ## Next
 
+- [ ] **Accessibility checklist:** `site-accessibility/checklist.md` leaves out some A and AA criteria (for example 1.3.3, 1.3.4, 1.4.2, 1.4.5, 2.2.1, 2.4.5, 2.5.1, 2.5.2, 2.5.4). Add them or say per criterion why it is left out. Tabs built by hand in Etch have no ARIA pattern in the toolkit yet.
 - [ ] **Privacy checks in `render-check`:** requests to third-party hosts before consent (fonts, scripts, video, maps), cookies set on first load, self-hosted fonts.
 - [ ] **Performance checks in `render-check`:** page weight, largest images vs. displayed size, missing `loading="lazy"` below the fold, Largest Contentful Paint from the performance timeline (layout shift: done, `--layout-shift`). Done so far: `image-priority`, which takes the largest `img` of the first viewport as a stand-in for the LCP element; replace it with the real LCP entry.
 - [ ] **Field-test the style position:** one real page with two variants from different starting points; adjust the stage thresholds from what the reviewer measures.

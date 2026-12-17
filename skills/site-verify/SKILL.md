@@ -1,6 +1,6 @@
 ---
 name: site-verify
-description: "Check design and copy work before calling it done, with evidence instead of the agent's own judgment: render at every width, run slop-lint, measure contrast, keyboard, reduced motion and touch targets, trace every fact to the brand profile, review motion frame by frame, and get a score from a fresh reviewer. Use after every pass and before handing over any page, screen, carousel or text."
+description: "Check design and copy work with evidence before calling it done: render at every width, lint, measure, trace facts, fresh reviewer. Use after every pass and before handing over any page, screen or text."
 license: CC-BY-4.0
 ---
 

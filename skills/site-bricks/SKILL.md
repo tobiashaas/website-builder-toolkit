@@ -1,6 +1,6 @@
 ---
 name: site-bricks
-description: "Apply the toolkit rules on sites built with Bricks Builder: global classes, variables, palettes and theme styles instead of element literals, safe write paths, naming, verifying on the frontend, Bricks with or without Automatic.css. Use whenever an agent reads or writes a Bricks site."
+description: "Toolkit rules for sites built with Bricks Builder: global classes and variables instead of element literals, native elements, safe write paths. Use whenever an agent reads or writes a Bricks site."
 license: CC-BY-4.0
 ---
 
@@ -9,7 +9,7 @@ license: CC-BY-4.0
 
 **Use this if** the site is built with Bricks Builder for WordPress and an agent reads or writes it, through the builder's AI abilities (Bricks 2.4+), an MCP adapter, WP-CLI, or by preparing elements and CSS for a human to paste. Bricks can be used on its own, with its native global classes, variables, color palettes and theme styles, or together with Automatic.css through ACSS's Bricks integration. If the project loads ACSS, read the `site-acss` skill too: ACSS tokens and utilities then take precedence over hand-built Bricks variables. This adapter covers where the design passes land in Bricks and how to write without breaking the site; build mechanics live in the Bricks Academy (<https://academy.bricksbuilder.io/>).
 
-Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (the brand profile (template in the `site-brand` skill)). In Bricks they are entered once as palette colors, global variables and theme style settings (or in the ACSS dashboard), never repeated as literals on elements.
+Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). In Bricks they are entered once as palette colors, global variables and theme style settings (or in the ACSS dashboard), never repeated as literals on elements.
 
 ## Safe write paths
 
@@ -37,39 +37,7 @@ Bricks ships a native element for most content jobs, each with its own controls,
 - **Headings follow the outline.** One `h1` per page; each section opens with a heading one level down; size via class, not via a different tag. Never use Basic Text with a heading tag or a Heading for non-heading text.
 - **Repeat with query loops, reuse with components.** Repeated cards are one element with "Use Query Loop" (or one component instance inside a looped element), not copies. Variable inner content goes into a `slot`, not a long property list. Check existing components before creating one.
 
-| Content need | Bricks element (`name`) | Notes |
-|---|---|---|
-| Page section | Section (`section`) | Root level only. ACSS or the theme style supplies padding. |
-| Content width wrapper | Container (`container`) | Theme-style width (ACSS: `--content-width`). At root or inside a section; nest Blocks, not Containers, inside it. |
-| Grid of cards | Block (`block`) or Div (`div`) with tag `ul`, grid on its class | The grid parent never loops; the looped card sits inside it. |
-| Card | Block (`block`), tag `li` or `article`; usually a component instance | Block is a flex column with `align-items: flex-start`; stretch children on the class if needed. |
-| Heading | Heading (`heading`), tag `h1`–`h6` | Level by outline. |
-| Paragraph | Basic Text (`text-basic`), tag `p` | Default tag is `div`; set `p`. |
-| Rich text | Rich Text (`text`) | WYSIWYG for mixed headings, lists, inline links, and editor fields from dynamic data. |
-| List | Rich Text list, or Div/Block tag `ul` with Div children tag `li` | The List element (`list`) is a styled repeater (title, meta, description), not a general `ul`. |
-| Image | Image (`image`) | Alt text, `srcset`, lazy loading. Never a `_background` image for content. |
-| Figure with caption | Image (`image`), tag `figure`, caption type set | Default tag is already `figure`; Bricks keeps it when a caption exists. |
-| Video | Video (`video`) | YouTube, Vimeo, media library or file. Set the iframe title; privacy-enhanced mode where required. |
-| Icon | Icon (`icon`) or SVG (`svg`) | Prefer SVG sources over icon fonts; color via `currentColor`. |
-| Button / CTA | Button (`button`) | Tag `a` with a link, `button` for actions. |
-| Text link | Text link (`text-link`); inline links inside Basic or Rich Text | Not a Button styled as text. |
-| Navigation | Nav (Nestable) (`nav-nested`); Nav Menu (`nav-menu`) for a WordPress menu | Mobile toggle is configured on the parent; Dropdown (`dropdown`) for submenus. |
-| Accordion / FAQ | Accordion (Nestable) (`accordion-nested`) | Bricks handles `aria-expanded` and keys; do not add duplicate JS. |
-| Tabs | Tabs (Nestable) (`tabs-nested`) | Tab buttons and panels match by order. |
-| Slider | Slider (Nestable) (`slider-nested`) | Loop the slider itself to make one slide per item. |
-| Form | Form (`form`) | Fields, actions and anti-spam per the Academy page; test the email action on the live site. |
-| Posts / CPT items | "Use Query Loop" on `container`, `section`, `block` or `div` (also accordion, slider, tabs) | The looped element is the repeating cell; grid or flex goes on its non-looping parent. |
-| Conditional content | Element conditions (`_conditions`) on any element | Hidden elements are not rendered. OR groups, AND items; verify on the frontend. |
-| Reusable pattern | Component (instance `{ "cid": … }`) with properties; Slot (`slot`) for free content | Properties must be connected to controls; variants as a global-class property. |
-
-**Before writing, look it up.** When an element or setting is not in this table, fetch the Academy page or the element schema instead of guessing:
-
-- Overview and layout: <https://academy.bricksbuilder.io/builder/elements/>, <https://academy.bricksbuilder.io/builder/styling/layout/>; layout elements under `https://academy.bricksbuilder.io/builder/elements/layout/`: `section/`, `container/`, `block/`, `div/`
-- Basic elements under `https://academy.bricksbuilder.io/builder/elements/basic/`: `heading/`, `text-basic/`, `text/`, `text-link/`, `button/`, `image/`, `video/`, `icon/`; SVG: <https://academy.bricksbuilder.io/builder/elements/media/svg/>
-- Nestable widgets under `https://academy.bricksbuilder.io/builder/elements/general/`: `nav-nested/`, `accordion-nested/`, `tabs-nested/`, `offcanvas/`; slider: <https://academy.bricksbuilder.io/builder/elements/media/slider-nested/>
-- Forms and code: <https://academy.bricksbuilder.io/builder/elements/general/form/>, <https://academy.bricksbuilder.io/builder/elements/general/code/>
-- Loops, conditions, components: <https://academy.bricksbuilder.io/builder/dynamic-content/query-loop/>, <https://academy.bricksbuilder.io/builder/features/element-conditions/>, <https://academy.bricksbuilder.io/builder/features/components/>, <https://academy.bricksbuilder.io/builder/elements/general/slot/>
-- ACSS on sections and containers: <https://docs.automaticcss.com/spacing/section-spacing>, <https://docs.automaticcss.com/dimension/content-width>
+**Before adding or changing an element, read [`elements.md`](elements.md):** the Bricks element for every content need (section, grid, card, image, figure, video, icon, button, navigation, accordion, tabs, slider, form, loop, condition, component) with its name in the data, and the docs page to read when a need is not listed. Never guess an element or attribute name.
 
 ## Where styles belong
 

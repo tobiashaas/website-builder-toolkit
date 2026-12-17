@@ -1,6 +1,6 @@
 ---
 name: site-polish
-description: "Take a working page or screen from fine to finished: design every state, fix the details people feel (forms, hit areas, contrast, layout shift, numbers, focus), decide what may move and how, and climb in small justified steps scored by a fresh reviewer. Use when something works but feels off or unfinished, when adding or reviewing animation, or when asked to polish, refine or level up."
+description: "Take a working page from fine to finished: every state, the details people feel, and what may move. Use when something works but feels off or unfinished, when adding or reviewing animation, or when asked to polish or refine."
 license: CC-BY-4.0
 ---
 

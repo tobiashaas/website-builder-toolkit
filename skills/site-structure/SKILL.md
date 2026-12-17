@@ -1,6 +1,6 @@
 ---
 name: site-structure
-description: "Plan or rework the structure of a website before pages are designed: inventory of existing pages, page types by search intent, pillars and clusters, one leading page per topic, sitemap, navigation, breadcrumbs and internal links, content model (reusable blocks, post types, taxonomies, relations), URLs and redirects for a relaunch. Use for a new website, a relaunch or migration, when the menu has grown messy, pages compete for the same topic, content is hard to find, or before choosing which pages to design with site-direction."
+description: "Plan or rework a website's structure before pages are designed: inventory, page types, sitemap, navigation, content model, URLs and redirects. Use for a new website, a relaunch or migration, or when the menu is messy or pages compete for one topic."
 license: CC-BY-4.0
 ---
 <!-- last-reviewed: 2026-11-09 -->

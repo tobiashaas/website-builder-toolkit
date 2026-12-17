@@ -1,6 +1,6 @@
 ---
 name: site-design
-description: "Rework a page, screen, carousel or dashboard so it fits the brand and stops looking generated: subtract first, then spacing, color, icons, copy, type, layout, details, the one moment and motion, in that order, checking each pass before the next. Use after site-direction is confirmed, when fixing audit findings, or when building new UI that must be on-brand. Works with any stack; framework rules come from site-acss, site-etch or site-bricks."
+description: "Rework a page, screen, carousel or dashboard in ordered passes so it fits the brand and stops looking generated. Use after site-direction is confirmed, when fixing audit findings, or when building new UI that must be on-brand."
 license: CC-BY-4.0
 ---
 

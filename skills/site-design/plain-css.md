@@ -2,7 +2,7 @@
 
 **Use this if** the output is hand-written HTML and CSS, a static site, a component library, or a project styled with Tailwind CSS (v3 config file or v4 CSS-first `@theme`). There is no builder to protect and no framework dashboard, so the token layer is yours to define and yours to keep honest. This is also where the generic AI look is most recognisable: Tailwind's defaults make purple gradients, `rounded-2xl` cards, `shadow-xl` and `hover:scale-105` one keystroke away. This adapter maps the core passes to CSS custom properties and Tailwind theme values and lists the class patterns that give generated pages away. References: MDN for CSS (<https://developer.mozilla.org/en-US/docs/Web/CSS>), Tailwind docs (<https://tailwindcss.com/docs>).
 
-Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (the brand profile (template in the `site-brand` skill)). Translate them once into tokens (custom properties or the Tailwind theme). This adapter never supplies them; if no profile exists, work with a neutral token set and say so.
+Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). Translate them once into tokens (custom properties or the Tailwind theme). This adapter never supplies them; if no profile exists, work with a neutral token set and say so.
 
 ## Token layer
 

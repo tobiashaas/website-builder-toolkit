@@ -1,6 +1,6 @@
 ---
 name: site-handoff
-description: "Carry brand and design rules through a design tool (Figma, Paper, Pencil or similar) and into code without drift. Use when work starts as frames in a design tool before it is built, when a design must be checked for AI tells before handoff, when design variables must match the code's tokens, when comparing a built page against its design, or when turning an existing page back into editable frames."
+description: "Carry brand and design rules through a design tool (Figma, Paper, Pencil) into code without drift. Use when work starts as frames, when design variables must match code tokens, when comparing a built page with its design, or when turning a page back into frames."
 license: CC-BY-4.0
 ---
 

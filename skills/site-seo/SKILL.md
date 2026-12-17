@@ -1,6 +1,6 @@
 ---
 name: site-seo
-description: "Make pages findable without hurting the brand or the reader: search data before copy, one main search term per page, titles, descriptions, headings, internal links, structured data (JSON-LD) that matches what is visible, local SEO with consistent name, address and phone, indexing (canonical, noindex, sitemap, hreflang) and visibility in AI search. Use when writing or reworking titles and meta descriptions, adding schema markup, planning local or location pages, checking why a page doesn't rank or get clicks, or before a relaunch goes live."
+description: "Make pages findable without hurting the brand or the reader: search terms, titles, descriptions, structured data, local SEO, indexing, AI search. Use when writing titles or meta descriptions, adding schema markup, planning location pages, asking why a page doesn't rank, or before a relaunch goes live."
 license: CC-BY-4.0
 ---
 <!-- last-reviewed: 2026-11-17 -->

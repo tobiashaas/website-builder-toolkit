@@ -52,8 +52,8 @@ On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> 
 | `skills/site-direction/`, `site-audit/` (with slop-lint), `site-design/`, `site-polish/`, `site-handoff/` | design: direction, anti-slop check, passes, polish, design-tool handoff |
 | `skills/site-copy/` | copy and tone, `de.md`, `en.md` |
 | `skills/site-verify/` | evidence-based done check |
-| `skills/site-accessibility/` | WCAG 2.2 AA check, with `contrast.mjs` |
-| `skills/site-acss/`, `site-etch/`, `site-bricks/` | optional stack skills |
+| `skills/site-accessibility/` | WCAG 2.2 AA check, with `checklist.md` and `contrast.mjs` |
+| `skills/site-acss/`, `site-etch/`, `site-bricks/` | optional stack skills; Etch and Bricks with `elements.md` |
 | `skills/site-styleguide/` | styleguide for Automatic.css projects, `acss-dashboard.md` (dashboard values and fonts) |
 | `GLOSSARY.md` | shared vocabulary |
 | `SCOPE.md` | what gets into the toolkit |

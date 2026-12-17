@@ -1,6 +1,6 @@
 ---
 name: site-copy
-description: "Write or rewrite copy in a brand's voice without AI tells: headlines, body, UI labels, empty and error states, dashboards, social posts and carousels, in German or English. Uses only facts from the brand profile, never invents numbers, customers or promises. Use whenever text is written or changed, when copy sounds generic, hyped or machine-written, or when applying a voice or tone guide."
+description: "Write or rewrite copy in the brand's voice without AI tells, in German or English, from the facts of the brand profile only. Use whenever text is written or changed, or when copy sounds generic, hyped or machine-written."
 license: CC-BY-4.0
 ---
 

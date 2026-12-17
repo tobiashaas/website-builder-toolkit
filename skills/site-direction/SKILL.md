@@ -1,6 +1,6 @@
 ---
 name: site-direction
-description: "Write the design direction and skeleton for a page, screen, carousel or campaign from the brand profile, and get it confirmed before anything is styled: offer, character, world, moment, signature, one concept sentence, a style position on five measurable axes, and the section and token skeleton. Use at the start of any new design or redesign, after an audit finds many tells, or when the user wants options; renders two or three variants for important pieces."
+description: "Write the design direction and skeleton for a page, screen or campaign and get it confirmed before anything is styled. Use at the start of a design or redesign, after an audit with many tells, or when the user wants options."
 license: CC-BY-4.0
 ---
 

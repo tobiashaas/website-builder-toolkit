@@ -1,6 +1,6 @@
 ---
 name: site-wizard
-description: "Start here. Set up a project for the Website Builder Toolkit: find out what the user wants to do (full website, design only, copy only, build without branding and copy, anti-slop check, or design tool first), check what the project already has, ask the open questions one at a time with a recommendation, write website-builder/setup.md and hand over to the first skill. Use when the user says wizard, start, setup, or doesn't know which skill to use."
+description: "Start here. Set up a project for the Website Builder Toolkit: what the user wants, what exists, the open questions, then website-builder/setup.md and the first skill. Use when the user says wizard, start or setup, or doesn't know which skill to use."
 license: CC-BY-4.0
 disable-model-invocation: true
 ---

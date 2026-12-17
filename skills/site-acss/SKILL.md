@@ -1,6 +1,6 @@
 ---
 name: site-acss
-description: "Apply the toolkit rules in projects that use Automatic.css (ACSS): map spacing, color, type, layout and motion to real ACSS tokens and utilities, never invent token names, use bg-- utilities for contextual color, grid-first mobile-first layout. Use whenever a project loads Automatic.css, in any builder."
+description: "Toolkit rules for projects on Automatic.css (ACSS): real tokens and utilities, never invented names. Use whenever a project loads Automatic.css, in any builder."
 license: CC-BY-4.0
 ---
 
@@ -9,7 +9,7 @@ license: CC-BY-4.0
 
 **Use this if** the project loads Automatic.css (ACSS), in any builder (Etch, Bricks, Oxygen, Gutenberg) or as a plain stylesheet. ACSS is a token system first and a utility library second: its value is that every spacing, type, color and layout decision resolves to a variable the site owner controls in the ACSS dashboard. This adapter maps the core passes onto those variables and lists the mistakes agents make most often in ACSS projects, above all inventing token names that do not exist. Combine it with a builder adapter (the `site-etch` skill, the `site-bricks` skill) when one applies. Official docs: <https://docs.automaticcss.com/>. For an agent-oriented ACSS reference on the build side, see Kevin Geary's toolkit: <https://github.com/kevingeary/gearyco-agentic-toolkit-for-etch>.
 
-Brand values (colors, fonts, scale ratios, radius, voice) come from the project's brand profile (the brand profile (template in the `site-brand` skill)), entered once in the ACSS dashboard. This adapter never supplies them. Component CSS only references ACSS names; the dashboard supplies the values.
+Brand values (colors, fonts, scale ratios, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill), entered once in the ACSS dashboard. This adapter never supplies them. Component CSS only references ACSS names; the dashboard supplies the values.
 
 ## Ground rules
 

@@ -1,6 +1,6 @@
 ---
 name: site-audit
-description: "Find what makes a page, screen, carousel or text read as AI-generated or off-brand: run slop-lint, then walk the tell list on the rendered result and list every finding with where it lives. Use when reviewing agent-built UI or copy, before redesigning, when asked to unslop or de-slop, or when something looks generic, templated or vibe-coded. Triggers on purple gradients, gradient text, glows, emoji icons, sparkles, pill badges, centered heroes, three-card grids, greeting headlines, hype words, fake proof."
+description: "Find what makes a page, screen or text read as AI-generated or off-brand, with slop-lint and the tell list. Use when reviewing agent-built UI or copy, before a redesign, or when something looks generic, templated or vibe-coded (unslop, de-slop)."
 license: CC-BY-4.0
 ---
 
