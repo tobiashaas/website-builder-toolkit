@@ -1,6 +1,6 @@
 # Roadmap and open work
 
-State after 0.7.0 (2026-12-17). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
+State after 0.8.0 (2026-12-18). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
 
 ## Next
 

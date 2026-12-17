@@ -95,7 +95,7 @@ Every skill reads this file first when it exists. In mode `build` or with `brand
 
 ## 4. Hand over
 
-Name the first skill and start it, with the first piece from section E. After each skill, say what comes next in the chosen mode and wait for the user to continue.
+Name the first skill and start it, with the first piece from section E. After each skill, say what comes next in the chosen mode and wait for the user to continue. At the end of a session in which the user corrected design or copy, offer once: `site-brand` mode D turns the corrections into rules of the profile.
 
 ## Prohibitions
 

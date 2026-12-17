@@ -21,6 +21,9 @@ Marked stand-in text like `[TEXT: headline about …]`, used when copy is out of
 The project's `website-builder/brand.md`, created with `site-brand` from the template. The single source of truth for colors, type, shape, imagery, motion stance, voice, banned words, facts and claims never to make.
 _Avoid_: style guide (an input to the profile, not the profile), brand book
 
+**Learned rule**
+A rule in the profile's section "Learned rules" that came from a correction by the user, written by `site-brand` mode D after approval, with its reason, the date and the user's words.
+
 **Tell**
 A sign that a piece was generated or not designed: a purple gradient, an emoji icon, a hype word, a three-card grid. Listed with its fix in `slop-signs.md` (site-audit).
 _Avoid_: slop (fine in conversation, not as a finding label)
