@@ -51,10 +51,14 @@ const usageWidths = await run(['http://localhost/', '--widths', '390,abc']);
 test('bad --widths: exit 2', () => assert(usageWidths.status === 2, `status ${usageWidths.status}`));
 
 // ---------------- fixture server ----------------
+const served = [];
 const server = http.createServer((req, res) => {
   const name = path.basename(new URL(req.url, 'http://x').pathname);
   const file = path.join(fixtures, name);
-  if (name.endsWith('.html') && fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file)); }
+  served.push(name);
+  if (name === 'blocked.html') { res.writeHead(403, { 'content-type': 'text/html' }); res.end('<a href="/" style="font-size:8px;color:#eee">x</a>'); }
+  else if (name === 'lazy.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'); }
+  else if (name.endsWith('.html') && fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file)); }
   else { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -119,6 +123,22 @@ const prioOk = await run([`${base}/priority-ok.html`, '--widths', '390,1280', ..
 test('priority: high-priority hero and lazy image below the fold pass', () => none(prioOk, (f) => f.check === 'image-priority', 'image-priority flagged'));
 const prioBad = find(bad, (f) => f.check === 'image-priority');
 test('priority: small images are not treated as the hero', () => assert(prioBad.length === 0, JSON.stringify(prioBad)));
+
+// Contrast: same classes, same text color, different background. The readable one must not hide the unreadable one.
+const twin = await run([`${base}/contrast-twin.html`, '--widths', '1280', ...common]);
+test('contrast: unreadable text after an identical readable element is found', () => assert(find(twin, (f) => f.check === 'contrast' && f.severity === 'error' && /"Unreadable (one|two)"/.test(f.detail)).length === 2, JSON.stringify(find(twin, (f) => f.check === 'contrast'))));
+test('contrast: the readable twin is not reported', () => none(twin, (f) => f.check === 'contrast' && /"Readable/.test(f.detail), 'readable text flagged'));
+
+// CSS gradients behind the text, smooth scrolling, fluid type, error pages.
+const grad = await run([`${base}/gradient-smooth.html`, '--widths', '390,1280', ...common]);
+const gradHit = (re) => find(grad, (f) => f.check === 'contrast' && f.severity === 'error' && re.test(f.detail));
+test('gradient: white on orange fails at the worst stop', () => assert(gradHit(/2\.80:1.*"Orange button"/).length === 1 && gradHit(/2\.80:1.*"Moving gradient"/).length === 1, JSON.stringify(grad.json?.findings)));
+test('gradient: dark blue button and a 2 px line are not reported', () => assert(!gradHit(/Blue button|Underlined/).length, JSON.stringify(gradHit(/./))));
+test('fluid type: one finding for both widths', () => assert(String(gradHit(/Orange/)[0]?.alsoAt) === '1280', JSON.stringify(gradHit(/Orange/))));
+test('target-size: same selector is one line with the count', () => { const t = find(grad, (f) => f.check === 'target-size' && /a\.tiny/.test(f.selector)); assert(t.length === 1 && /^3 elements, smallest/.test(t[0].detail), JSON.stringify(t)); });
+test('smooth scrolling: lazy image at the end is loaded', () => assert(served.includes('lazy.svg'), 'lazy image never requested'));
+const blocked = await run([`${base}/blocked.html`, '--widths', '390', ...common]);
+test('status 403: reported, nothing else measured', () => assert(blocked.status === 1 && find(blocked, (f) => f.check === 'load' && /HTTP 403/.test(f.detail)).length === 1 && blocked.json.findings.every((f) => f.check === 'load'), JSON.stringify(blocked.json?.findings)));
 
 // Navigation: current page marked, links fit in the header.
 const nav = await run([`${base}/nav-bad.html`, '--widths', '390,1280', ...common]);

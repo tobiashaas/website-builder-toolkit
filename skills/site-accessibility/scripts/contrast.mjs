@@ -33,7 +33,7 @@ function requiredKey(kind, level) {
 const minFor = (key) => LEVELS.find((l) => l.key === key).min;
 
 // ---------------------------------------------------------------------------
-// Color parsing: hex (3/4/6/8), rgb()/rgba(), hsl()/hsla(), a few keywords.
+// Color parsing: hex (3/4/6/8), rgb()/rgba(), hsl()/hsla(), oklch(), a few keywords.
 // Returns { r, g, b, a } with r/g/b in 0..255 (floats allowed) and a in 0..1.
 // ---------------------------------------------------------------------------
 const KEYWORDS = { black: '#000000', white: '#ffffff', transparent: '#00000000' };
@@ -48,7 +48,7 @@ function parseColor(input) {
     const n = (i) => parseInt(h.slice(i, i + 2), 16);
     return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) / 255 : 1 };
   }
-  m = /^(rgba?|hsla?)\((.*)\)$/.exec(s);
+  m = /^(rgba?|hsla?|oklch)\((.*)\)$/.exec(s);
   if (!m) return null;
   const fn = m[1].slice(0, 3);
   // Accept both "r, g, b, a" and "r g b / a".
@@ -66,6 +66,16 @@ function parseColor(input) {
     const ch = parts.map((p) => num(p, 255));
     if (ch.some((v) => v === null)) return null;
     return { r: clamp(ch[0], 0, 255), g: clamp(ch[1], 0, 255), b: clamp(ch[2], 0, 255), a: clamp(a, 0, 1) };
+  }
+  if (fn === 'okl') {
+    const [L, C, H] = parts.map((p) => (p === 'none' ? '0' : p));
+    const l = num(L, 1), c = num(C, 0.4), h = angle(H);
+    if (l === null || c === null || h === null) return null;
+    const lin = oklchToLinear({ L: clamp(l, 0, 1), C: Math.max(0, c), h: (h * Math.PI) / 180 });
+    // Outside sRGB each channel is clipped, as Chrome does on an sRGB canvas.
+    const outside = lin.some((x) => x < -0.0005 || x > 1.0005);
+    const [r, g, b] = lin.map((x) => fromLin(clamp(x, 0, 1)));
+    return { r, g, b, a: clamp(a, 0, 1), ...(outside && { outside: true }) };
   }
   const hue = angle(parts[0]);
   const sat = num(parts[1], 1, true);
@@ -351,6 +361,11 @@ function check(fg, bg, opts, meta = {}) {
   };
   if (fg.a < 1 || bg.a < 1) res.composited = true;
   if (opts.apca) res.apcaLc = +apcaLc(shown, base).toFixed(1);
+  // Mid-lightness fill: dark text passes by the formula, white fails, and the dark text still reads poorly.
+  const lum = luminance(base);
+  if (res.pass && res.kind !== 'ui' && luminance(shown) < lum && lum > 0.18 && lum < 0.37) {
+    res.midFill = suggest(base, { r: 255, g: 255, b: 255, a: 1 }, minFor(requiredKey(res.kind, opts.level))).darker;
+  }
   if (opts.suggest && !res.pass) {
     res.suggestions = { aa: suggest(shown, base, minFor(requiredKey(res.kind, 'aa'))) };
     if (opts.level === 'aaa' && res.kind !== 'ui') res.suggestions.aaa = suggest(shown, base, minFor(requiredKey(res.kind, 'aaa')));
@@ -389,8 +404,11 @@ function printPair(res, opts) {
     lines.push(`  ${pad(l.label, 16)} ${pad(`${l.min}:1`, 6)} ${res.checks[l.key] ? 'pass' : 'FAIL'}  (${l.sc})${mark}`);
   }
   if (res.apcaLc !== undefined) lines.push(`  APCA Lc ${res.apcaLc}  (informational, APCA-W3 0.0.98G-4g; not a WCAG 2.2 requirement)`);
-  lines.push(...suggestionLines(res));
+  lines.push(...midFillLines(res), ...suggestionLines(res));
   return lines.join('\n');
+}
+function midFillLines(res) {
+  return res.midFill ? [`  note: passes, but dark text on a mid-lightness fill reads poorly; change the fill, e.g. white text on ${res.midFill.hex} (${fmtRatio(res.midFill.ratio)}:1) or a clearly lighter fill`] : [];
 }
 function suggestionLines(res) {
   if (!res.suggestions) return [];
@@ -407,7 +425,7 @@ function printMatrix(results, pal, file, opts, mode) {
   for (const r of results) {
     const kind = r.kind === 'ui' ? 'ui' : r.kind === 'large' ? 'large' : 'text';
     lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}${r.apcaLc !== undefined ? `  Lc ${r.apcaLc}` : ''}`);
-    lines.push(...suggestionLines(r));
+    lines.push(...midFillLines(r), ...suggestionLines(r));
   }
   return lines.join('\n');
 }
@@ -422,7 +440,7 @@ function usage(msg) {
   node contrast.mjs --brand <brand.md>        matrix of the brand palette
   node contrast.mjs                           matrix of website-builder/brand.md, found upwards
 
-Colors: #rgb #rgba #rrggbb #rrggbbaa, rgb()/rgba(), hsl()/hsla(), black, white.
+Colors: #rgb #rgba #rrggbb #rrggbbaa, rgb()/rgba(), hsl()/hsla(), oklch(), black, white.
 
 Options:
   --bg <color>          page background under translucent colors (default #ffffff)
@@ -471,6 +489,7 @@ function main() {
     if (!fg) usage(`cannot parse color "${args.pos[0]}"`);
     let bg = pageOpaque, bgInput = args.bg ?? '#ffffff';
     if (args.pos[1]) { bg = parseColor(args.pos[1]); bgInput = args.pos[1]; if (!bg) usage(`cannot parse color "${args.pos[1]}"`); }
+    if (fg.outside || bg.outside) process.stderr.write('contrast: color outside sRGB, clipped to it; a wide-gamut screen shows a slightly different color\n');
     const res = check(fg, bg, { ...opts, fgInput: args.pos[0], bgInput });
     if (json) process.stdout.write(JSON.stringify({ tool: 'contrast', version: VERSION, level: opts.level, results: [res], summary: { checked: 1, failed: res.pass ? 0 : 1 } }, null, 2) + '\n');
     else process.stdout.write(printPair(res, opts) + '\n');

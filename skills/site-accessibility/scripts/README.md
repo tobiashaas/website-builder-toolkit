@@ -8,8 +8,10 @@ WCAG 2.x contrast ratios for one color pair or a whole brand palette, with pass/
 
 ## One pair
 
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
+
 ```sh
-node scripts/contrast.mjs "#292929" "#ffffff"
+node <skills>/site-accessibility/scripts/contrast.mjs "#292929" "#ffffff"
 ```
 
 ```
@@ -23,7 +25,7 @@ node scripts/contrast.mjs "#292929" "#ffffff"
 
 The first color is the foreground (text, icon, border), the second the background. Without a second color, `--bg` is the background.
 
-Colors: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()` (comma or space syntax, numbers or percentages, `/ alpha`), `hsl()`/`hsla()` (`deg`, `turn`, `rad`, `grad`), `black`, `white`. Quote them in the shell.
+Colors: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()` (comma or space syntax, numbers or percentages, `/ alpha`), `hsl()`/`hsla()` (`deg`, `turn`, `rad`, `grad`), `oklch()`, `black`, `white`. Quote them in the shell.
 
 Pass/fail uses the unrounded ratio, as WCAG requires. The ratio prints with two decimals; when rounding would show a passing value for a failing pair (4.496 as "4.50"), it prints three decimals, truncated.
 
@@ -32,9 +34,9 @@ Pass/fail uses the unrounded ratio, as WCAG requires. The ratio prints with two 
 A foreground with alpha is composited over the background before measuring, the way the browser paints it. A background with alpha is first composited over `--bg` (default `#ffffff`, the page).
 
 ```sh
-node scripts/contrast.mjs "rgba(0,0,0,.5)" "#fff"                  # 3.98:1, composited #808080
-node scripts/contrast.mjs "rgb(255 255 255 / 90%)" --bg "#1a1a1a"  # white text at 90 % on a dark page
-node scripts/contrast.mjs "#000" "rgba(255,255,255,.5)" --bg "#000" # overlay panel on a dark page
+node <skills>/site-accessibility/scripts/contrast.mjs "rgba(0,0,0,.5)" "#fff"                  # 3.98:1, composited #808080
+node <skills>/site-accessibility/scripts/contrast.mjs "rgb(255 255 255 / 90%)" --bg "#1a1a1a"  # white text at 90 % on a dark page
+node <skills>/site-accessibility/scripts/contrast.mjs "#000" "rgba(255,255,255,.5)" --bg "#000" # overlay panel on a dark page
 ```
 
 For text over a photo, sample the lightest and the darkest spot behind the text and check both.
@@ -42,8 +44,8 @@ For text over a photo, sample the lightest and the darkest spot behind the text 
 ## Brand matrix
 
 ```sh
-node scripts/contrast.mjs --brand website-builder/brand.md --suggest
-node scripts/contrast.mjs            # same, with website-builder/brand.md found in this folder or a parent
+node <skills>/site-accessibility/scripts/contrast.mjs --brand website-builder/brand.md --suggest
+node <skills>/site-accessibility/scripts/contrast.mjs            # same, with website-builder/brand.md found in this folder or a parent
 ```
 
 Reads `colors` from the YAML front matter of the brand profile (`- { name, hex, role }`, same parser as slop-lint) and checks:
@@ -75,13 +77,17 @@ A brand profile can set the default level with one front-matter line: `contrast:
 
 `--suggest` keeps the foreground's OKLCH hue and chroma and moves only lightness, in small steps, until the 8-bit result passes; chroma is reduced only where the shade would leave sRGB. It reports the shade, its ratio and the lightness change (`dL`). A missing direction means no shade of that hue reaches the level on that background. Suggestions are a starting point: put the new shade into the brand profile, not straight into a page.
 
+### Mid-lightness fills
+
+Text pairs that pass with dark text on a fill of relative luminance 0.18 to 0.37 get a note and `midFill`, a darker shade of the fill on which white text reaches the level. It never changes pass/fail or the exit code. Why: `docs/EVIDENCE.md`.
+
 ### APCA
 
 `--apca` prints the APCA Lc value from the published APCA-W3 constants 0.0.98G-4g (text first, background second; negative for light text on dark). It is informational only. APCA is not part of WCAG 2.2 and not a conformance requirement; pass/fail and the exit code never depend on it.
 
 ## Output and exit codes
 
-`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, apcaLc?, suggestions? }], summary: { checked, failed } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured.
+`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, apcaLc?, midFill?, suggestions? }], summary: { checked, failed } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured.
 
 Exit codes: `0` every checked pair passes the required level, `1` at least one fails, `2` usage error (bad color, option or brand file; no colors and no brand profile found).
 
@@ -96,6 +102,6 @@ Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color synt
 ## Known limitations
 
 - Measures colors, not pages. Text over images, gradients, `mix-blend-mode`, filters and opacity on parent elements must be sampled from the render and passed in.
-- Colors outside sRGB (`oklch()`, `color(display-p3 …)`, named colors other than black and white) are not parsed. Convert them first.
+- `oklch()` colors outside sRGB are clipped to it, with a note. `color(display-p3 …)`, `oklab()` and named colors other than black and white are not parsed. Convert them first.
 - Large text is a size decision the script can't see; pass `--kind large` only when the text is ≥ 24 px, or ≥ 18.66 px and bold.
 - Role detection is by keyword. Unusual role names fall back to the all-pairs matrix.

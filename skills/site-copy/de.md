@@ -1,6 +1,6 @@
 # German copy: tells and conventions
 
-Load this when the copy is German. The brand profile decides address form and gendering; this file lists what reads as generated in German and how to fix it. Lint: `node <site-audit>/scripts/slop-lint.mjs <paths> --lang de`.
+Load this when the copy is German. The brand profile decides address form and gendering; this file lists what reads as generated in German and how to fix it. Lint: `node <skills>/site-audit/scripts/slop-lint.mjs <paths> --lang de` (`<skills>`: the folder that holds the skill folders).
 
 ## Address and register
 

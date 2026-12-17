@@ -65,7 +65,7 @@ No framework rules here; apply `site-copy`, its language file (`de.md` or `en.md
 - **Type scale from tokens** (`text-*` mapped to your scale). No arbitrary `text-[17px]`.
 - **Line length 45 to 75 characters for body text** (`max-w-prose` or `max-inline-size: 65ch`).
 - **Variable fonts self-hosted,** one `@font-face` per family with a weight range, `font-display: swap`, preloaded only for the above-the-fold face. No fonts from Google's servers: they cost connections to two other hosts before text can render (lint `perf/google-fonts`).
-- **`font-size-adjust: from-font` on text set in a web font,** so the fallback font takes the same x-height and the text does not jump when the web font arrives.
+- **`font-size-adjust: <number>` on text set in a web font,** with the web font's own aspect value (x-height ÷ em, from the font file). The fallback font then takes the same x-height and the text jumps less when the web font arrives. Do not use `from-font` for this: while the web font loads, it takes the value of the fallback font and changes nothing.
 - **`text-wrap: balance` on headings, `pretty` on paragraphs** where supported. Not on `*` (it costs layout time), and no `balance` on an element with a visible background or border: the box keeps its width and shows a gap at the end.
 
 ## Layout

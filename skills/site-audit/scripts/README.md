@@ -13,13 +13,15 @@ Without `--brand`, `--lang` or `--adapter`, the script looks for a `website-buil
 
 ## Usage
 
-```sh
-node scripts/slop-lint.mjs [paths...] [options]
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
 
-node scripts/slop-lint.mjs src                          # core rules, language detected per file
-node scripts/slop-lint.mjs src --brand website-builder/brand.md         # plus brand/* rules
-node scripts/slop-lint.mjs src --adapter acss --lang de # plus acss/* and German rules
-node scripts/slop-lint.mjs src --format json            # machine-readable, for agents
+```sh
+node <skills>/site-audit/scripts/slop-lint.mjs [paths...] [options]
+
+node <skills>/site-audit/scripts/slop-lint.mjs src                          # core rules, language detected per file
+node <skills>/site-audit/scripts/slop-lint.mjs src --brand website-builder/brand.md         # plus brand/* rules
+node <skills>/site-audit/scripts/slop-lint.mjs src --adapter acss --lang de # plus acss/* and German rules
+node <skills>/site-audit/scripts/slop-lint.mjs src --format json            # machine-readable, for agents
 ```
 
 Paths can be files or folders. Folders are walked recursively; `node_modules`, `.git`, `dist`, `build`, `vendor` (and a few cache folders) are skipped. Checked file types: `.html .htm .css .scss .js .jsx .ts .tsx .vue .svelte .php .md .mdx .json .txt`. With no path, the current folder is checked.
@@ -29,7 +31,7 @@ Paths can be files or folders. Folders are walked recursively; `node_modules`, `
 | `--brand <file>` | path to a brand profile | none | enables `brand/*` rules (see below) |
 | `--direction <file>` | path to a confirmed direction | none | enables `direction/*` rules from the style position in its front matter (see below) |
 | `--adapter <list>` | `acss`, `tailwind`, `etch`, `bricks` (comma-separated) | none | enables `acss/*` or `tailwind/*` rules; `etch` and `bricks` are accepted but add no rules yet, combine them with `acss` if the project uses Automatic.css |
-| `--lang <code>` | `de`, `en`, `auto` | `auto` | copy language; `auto` decides per file (`<html lang>`, else word frequency) |
+| `--lang <code>` | `de`, `en`, `auto`, any other language code | `auto` | copy language; `auto` decides per file (`<html lang>`, else word frequency). Word lists exist for `de` and `en`; with any other code the remaining rules run |
 | `--format <fmt>` | `text`, `json` | `text` | output format |
 | `--fail-on <level>` | `error`, `warn`, `info`, `none` | `error` | exit code 1 if any finding is at or above this level |
 | `--config <file>` | path | `./.slop-lint.json` if present | config file |
@@ -132,7 +134,7 @@ claims_never: ["100 % Verfügbarkeit"]
 
 ## Style position
 
-`--direction` reads `style:` from the front matter of a direction file (`site-direction` skill, `template.md`). A brand profile may carry the same block as a site-wide default; the direction file wins axis by axis. An unknown stage, or a direction file without any axis under `style:`, is a usage error (exit 2).
+`--direction` reads `style:` from the front matter of a direction file (`site-direction` skill, `template.md`). A brand profile may carry the same block as a site-wide default; the direction file wins axis by axis. An axis the direction leaves empty comes from the brand profile; with no axis in either, the `direction/*` rules are skipped with a note. An unknown stage is a usage error (exit 2).
 
 | Axis | Stages | Checked by |
 | --- | --- | --- |
@@ -194,6 +196,8 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `copy/hype-word` | error | core | Hype word. | Say what the product does, concretely: the task, the number, the result. |
 | `copy/soft-hype-word` | warn | core | Inflated word that usually hides a missing specific. | Replace with the concrete claim (what changes, for whom, by how much) or delete. |
 | `copy/ai-phrase` | warn | core | Stock phrase typical of generated copy. | Start with the reader's situation or the concrete offer; cut the throat-clearing. |
+| `copy/staccato-slogan` | warn | core | Slogan made of clipped sentences ("Get found. Get chosen. Get growing."). | One sentence that says what the reader gets, with a reason or a number. |
+| `copy/numbered-label` | warn | core | Numbered labels ("01 / Service", "02 · Delivery") on content that has no order. | Drop the numbers. Keep them only where the reader does the steps in that order. |
 | `copy/greeting-headline` | warn | core | Greeting as a headline ("Welcome back"). | Lead with the most useful information or the next action, not a greeting. |
 | `copy/placeholder-content` | error | core | Placeholder content left in. | Replace with real content from the brand profile or the user; never ship filler names or numbers. |
 | `copy/unsourced-social-proof` | warn | core | Social proof claim without a visible source. | Use only numbers listed in the brand profile facts, with source; otherwise remove the claim. |
@@ -232,7 +236,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `tailwind/uppercase-tracking` | warn | --adapter tailwind | uppercase combined with tracking-wide*. | Use sentence case; if uppercase is required, drop the wide tracking. |
 <!-- RULES:END -->
 
-Regenerate this table with `node scripts/slop-lint.mjs --list-rules --format md`.
+Regenerate this table with `node <skills>/site-audit/scripts/slop-lint.mjs --list-rules --format md`.
 
 ## Adding a rule
 

@@ -31,11 +31,13 @@ It helps produce design and copy that fit one brand and don't read as generated.
 
 ## Lint
 
+`<skills>` is the folder that holds the skill folders: `skills/` next to this file, or your agent's skill folder after an install. Run from the project root.
+
 ```
-node skills/site-audit/scripts/slop-lint.mjs <paths> --brand website-builder/brand.md --direction website-builder/direction/<page>.md --adapter acss|etch|bricks --lang de|en
+node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand website-builder/brand.md --direction website-builder/direction/<page>.md --adapter acss|etch|bricks --lang de|en
 ```
 
-On the rendered page: `node skills/site-verify/scripts/render-check.mjs <url> --direction website-builder/direction/<page>.md --css-effect`.
+On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> --direction website-builder/direction/<page>.md --css-effect`.
 
 `--format json` for machine-readable output. Rules and options: `skills/site-audit/scripts/README.md`.
 

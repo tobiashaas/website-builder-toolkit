@@ -79,7 +79,7 @@ brand: brand.md | none
 framework: acss | tailwind | plain | none
 builder: etch | bricks | other | none
 design_tool: figma | paper | pencil | none
-language: de | en
+language: de | en | other language code (fr, es, …)
 ---
 
 # Website Builder setup

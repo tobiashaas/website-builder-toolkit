@@ -91,11 +91,11 @@ AI answers cite pages that state facts clearly and are corroborated elsewhere. T
 
 ## Check
 
-Run from this skill's folder:
+`<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
 
 ```
-node scripts/seo-check.mjs https://example.com/page --brand website-builder/brand.md
-node scripts/seo-check.mjs --from-inventory website-builder/structure/inventory-<date>/inventory.json
+node <skills>/site-seo/scripts/seo-check.mjs https://example.com/page --brand website-builder/brand.md
+node <skills>/site-seo/scripts/seo-check.mjs --from-inventory website-builder/structure/inventory-<date>/inventory.json
 ```
 
 It checks titles, descriptions, H1 and headings, images, link text, JSON-LD syntax and required properties, whether marked-up content is visible on the page, name/address/phone against the brand profile, canonical, noindex and hreflang. Details: `scripts/README.md`.

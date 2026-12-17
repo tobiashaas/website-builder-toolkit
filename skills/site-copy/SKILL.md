@@ -7,7 +7,7 @@ license: CC-BY-4.0
 <!-- last-reviewed: 2026-11-08 -->
 # Copy and tone
 
-Composes with: `site-brand` (voice, facts, banned words), `site-audit` (lint with `--lang` and `--brand`). Language files: [de.md](de.md), [en.md](en.md).
+Composes with: `site-brand` (voice, facts, banned words), `site-audit` (lint with `--lang` and `--brand`). Language files: [de.md](de.md), [en.md](en.md). Any other language: this file plus the brand profile's banned words; lint with its code (`--lang fr`), the word lists stay off. A native speaker reads the copy before it ships.
 
 Copy comes from the brand profile's voice section. This file covers how to apply a voice and what reads as generated in any language. Language specifics: the language file in the `site-copy` skill.
 

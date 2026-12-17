@@ -56,6 +56,7 @@ Level in brackets. **New in 2.2** marked. Full text: [Understanding WCAG 2.2](ht
 - [ ] 1.4.3 Contrast minimum (AA): text 4.5:1, large text (≥ 24 px, or ≥ 18.66 px bold) 3:1. **AAA option** 1.4.6: 7:1 and 4.5:1.
 - [ ] 1.4.4 Resize text (AA): 200 % zoom without loss; type in `rem`, no fixed heights on text containers.
 - [ ] 1.4.10 Reflow (AA): no horizontal scroll at 320 CSS px wide (1280 px at 400 %), except data tables, maps and code.
+- [ ] No dark text on a mid-lightness fill (saturated blue, orange, red). It passes the formula while white fails, and still reads poorly. Change the fill, not the text: darker until white reaches 4.5:1, or clearly lighter. `contrast.mjs` prints a note with a darker shade.
 - [ ] 1.4.11 Non-text contrast (AA): input borders, focus indicators, icons and chart marks ≥ 3:1 against adjacent colors.
 - [ ] 1.4.12 Text spacing (AA): nothing clips or overlaps with line-height 1.5, paragraph spacing 2em, letter-spacing 0.12em, word-spacing 0.16em.
 - [ ] 1.4.13 Content on hover or focus (AA): tooltips dismissible (Esc), hoverable, persistent.
@@ -98,15 +99,15 @@ Level in brackets. **New in 2.2** marked. Full text: [Understanding WCAG 2.2](ht
 
 ## How to test
 
-From this skill's folder:
+`<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
 
-1. **Contrast matrix of the brand.** `node scripts/contrast.mjs --brand <brand.md> --suggest` (or no flags inside a project with `website-builder/brand.md`). Every text role on every surface role, accents at 3:1. Single pairs, translucent overlays and AAA: `scripts/README.md`. Then measure real combinations on the page (text over images at the worst spot, hover and disabled states, focus rings).
+1. **Contrast matrix of the brand.** `node <skills>/site-accessibility/scripts/contrast.mjs --brand <brand.md> --suggest` (or no flags inside a project with `website-builder/brand.md`). Every text role on every surface role, accents at 3:1. Single pairs, translucent overlays and AAA: `scripts/README.md`. Then measure real combinations on the page (text over images at the worst spot, hover and disabled states, focus rings).
 2. **Automated scan** of the rendered URL, pinned versions:
    ```
    npx @axe-core/cli@4.14.0 <url> --tags wcag2a,wcag2aa,wcag21a,wcag21aa,wcag22aa,best-practice --exit --save <date>-<page>-axe.json --dir website-builder/reports
    ```
    It drives Chrome through ChromeDriver; if the versions don't match, install a matching driver (`npx browser-driver-manager install chrome`) or pass `--chromedriver-path`. Alternative: `npx lighthouse@13.6.0 <url> --only-categories=accessibility --output=json --output-path=website-builder/reports/<date>-<page>-lighthouse.json`. Scan every template and important state (menu open, form with errors, dialog open), at 390 and 1440 px.
-3. **Render check.** `node <site-verify>/scripts/render-check.mjs <url> --reduced-motion` measures reflow (the default widths start at 320 px, the 1.4.10 minimum), rendered text contrast (background from the browser, text over images reported as manual), gradient text, motion that ignores reduced motion, missing alt and names, targets below 24 px and zoom lock, with screenshots. Run it once without `--reduced-motion` too. It complements the axe scan; it does not replace the manual checks.
+3. **Render check.** `node <skills>/site-verify/scripts/render-check.mjs <url> --reduced-motion` measures reflow (the default widths start at 320 px, the 1.4.10 minimum), rendered text contrast (background from the browser, text over images reported as manual), gradient text, motion that ignores reduced motion, missing alt and names, targets below 24 px and zoom lock, with screenshots. Run it once without `--reduced-motion` too. It complements the axe scan; it does not replace the manual checks.
 4. **Manual checks.** Automated tools catch only part of WCAG failures; most of the checklist needs these:
    - Keyboard walk: unplug the mouse; Tab through the page; skip link first; every control reachable and operable; focus visible and never hidden under sticky elements; Esc closes overlays; no trap.
    - Screen reader smoke test: NVDA with Firefox or Chrome on Windows, VoiceOver with Safari on macOS or iOS. Landmarks and headings list make sense, every control announces name, role and state, images and icons read correctly, errors and status messages are announced.

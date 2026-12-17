@@ -11,9 +11,9 @@ Finds problems; does not fix them. Fixing is `site-design` (design) and `site-co
 ## Steps
 
 1. **Render at real size.** Screenshot what people will see, at the size they will see it: the short set of widths from `site-verify` (390 and 1440 px) at least, plus the social preview if it will be shared. Judge the image, not the code. For design-tool frames, export at real size (see `site-handoff`).
-2. **Lint.** From this skill's folder:
+2. **Lint.** `<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
    ```
-   node scripts/slop-lint.mjs <paths> --brand <brand.md> --direction <direction.md> --adapter acss|etch|bricks --lang de|en --format text
+   node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand <brand.md> --direction <direction.md> --adapter acss|etch|bricks --lang de|en --format text
    ```
    Leave out flags that don't apply. Rules and options: `scripts/README.md`.
 3. **Walk the tell list** in [slop-signs.md](slop-signs.md) on the rendered result. Lint is the floor; most visual tells need eyes.

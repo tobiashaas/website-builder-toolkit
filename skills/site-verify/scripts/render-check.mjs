@@ -266,6 +266,7 @@ function pageProbe(opts) {
     return !hiddenByOpacity(el);
   };
   const exposed = (el) => !el.closest('[aria-hidden="true"], [inert]');
+  const splitLayers = (v) => { const out = []; let d = 0, from = 0; for (let i = 0; i < v.length; i++) { if (v[i] === '(') d++; else if (v[i] === ')') d--; else if (v[i] === ',' && !d) { out.push(v.slice(from, i).trim()); from = i + 1; } } out.push(v.slice(from).trim()); return out; };
   const sample = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 50);
   const out = { vw: docEl.clientWidth, sw: docEl.scrollWidth, title: document.title, overflow: [], gradient: [], animations: [], images: [], names: [], targets: [], text: [], viewport: null, hero: null, highPriority: 0, navs: [], style: null };
 
@@ -533,13 +534,11 @@ function pageProbe(opts) {
     if (cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text') continue;
     const col = rgba(cs.color);
     if (col.a === 0) continue;
-    const key = sel(el) + '|' + cs.color + '|' + cs.fontSize + '|' + cs.fontWeight;
-    if (seen.has(key)) continue;
-    seen.add(key);
     // Image or video behind the text? Walk the paint stack under the element center, then ancestors.
     let behind = null;
     const r = el.getBoundingClientRect();
-    window.scrollTo(0, Math.max(0, r.top + window.scrollY - innerHeight / 2));
+    // instant: with scroll-behavior: smooth a plain scrollTo would still be on its way when we measure.
+    window.scrollTo({ left: 0, top: Math.max(0, r.top + window.scrollY - innerHeight / 2), behavior: 'instant' });
     const rr = el.getBoundingClientRect();
     const cx = Math.min(innerWidth - 1, Math.max(0, rr.left + Math.min(rr.width, innerWidth) / 2));
     const cy = Math.min(innerHeight - 1, Math.max(0, rr.top + rr.height / 2));
@@ -551,22 +550,39 @@ function pageProbe(opts) {
       // Gradients are resolved by CSS.getBackgroundColors; url() images are ignored by it, so flag them.
       if (/url\(|image-set\(|element\(|cross-fade\(/.test(ecs.backgroundImage || '')) return `background-image on ${sel(e)}`;
       if (ecs.filter !== 'none' || (ecs.backdropFilter && ecs.backdropFilter !== 'none') || ecs.mixBlendMode !== 'normal' || (e !== el && parseFloat(ecs.opacity) < 1 && !e.contains(el))) complex = true;
+      // Each layer is a list of possible colors: one for a flat color, all stops for a gradient. A gradient with its
+      // own size (underline, dots, grid lines) does not fill the box and is left out.
+      const sizes = ecs.backgroundSize.split(/,\s*/);
+      for (const [n, img] of splitLayers(ecs.backgroundImage).entries()) {
+        const fills = sizes[n % sizes.length].split(' ').every((v) => /^(?:auto|cover|contain)$/.test(v) || (/%$/.test(v) && parseFloat(v) >= 100));
+        if (!/gradient\(/.test(img)) continue;
+        if (!fills) { partial = true; continue; }
+        const stops = [...new Set(img.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g) || [])];
+        if (!stops.length) { complex = true; continue; }
+        layers.push(stops);
+        if (stops.every((c) => rgba(c).a >= 1)) return 'stop';
+      }
       const bgc = rgba(ecs.backgroundColor);
-      if (bgc.a > 0) layers.push(ecs.backgroundColor);
+      if (bgc.a > 0) layers.push([ecs.backgroundColor]);
       return bgc.a >= 1 ? 'stop' : null;
     };
     // Own fallback when CSS.getBackgroundColors gives up (it does for text next to overlapping inline children):
-    // the background colors in the paint stack, top to bottom, unless a filter or blend mode is involved.
+    // the background colors and gradient stops in the paint stack, top to bottom, unless a filter or blend mode is involved.
     const layers = [];
-    let complex = false;
+    let complex = false, partial = false;
     const list = at >= 0 ? stack.slice(at) : [];
     for (let e = el; e && !list.includes(e); e = e.parentElement) list.push(e); // ancestors when the stack misses the element
     for (const e of list) { const v = checkBox(e); if (v === 'stop') break; if (v) { behind = v; break; } }
+    // Same look on the same background is measured once. The background belongs in the key: a readable
+    // element must not hide an unreadable one that only differs in what lies behind it.
+    const key = [sel(el), cs.color, cs.fontSize, cs.fontWeight, behind, complex, ...layers.map(String), ...list.map((e) => getComputedStyle(e).backgroundImage).filter((b) => b !== 'none')].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
     el.setAttribute('data-rc-i', String(idx));
-    out.text.push({ i: idx, selector: sel(el), color: cs.color, fontSize: parseFloat(cs.fontSize), fontWeight: parseInt(cs.fontWeight, 10) || 400, text: sample(el.textContent), behind, layers: complex ? null : layers });
+    out.text.push({ i: idx, selector: sel(el), color: cs.color, fontSize: parseFloat(cs.fontSize), fontWeight: parseInt(cs.fontWeight, 10) || 400, text: sample(el.textContent), behind, layers: complex ? null : layers, partial });
     idx++;
   }
-  window.scrollTo(scrollX0, scrollY0);
+  window.scrollTo({ left: scrollX0, top: scrollY0, behavior: 'instant' });
   return out;
 }
 
@@ -777,10 +793,14 @@ async function checkWidth(cdp, url, width, args, outDir) {
     const t0 = Date.now();
     while (!loaded && Date.now() - t0 < LOAD_TIMEOUT) await sleep(100);
     if (!loaded) add('load', 'warn', 'document', `load event did not fire within ${LOAD_TIMEOUT / 1000} s; measured anyway`);
-    if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}; what was measured is an error or block page, not the site (bot protection often blocks headless Chrome)`);
+    if ([401, 403, 429].includes(docStatus) || docStatus >= 500) {
+      add('load', 'error', 'document', `the page answered HTTP ${docStatus}; nothing was measured, this is an error or block page and not the site (bot protection often blocks headless Chrome)`);
+      return findings;
+    }
+    if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}; what was measured is the error page`);
     await sleep(args.wait);
     // Scroll through once so lazy content loads, then back to the top.
-    await s('Runtime.evaluate', { awaitPromise: true, expression: `(async () => { const h = innerHeight; for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 40; y += h, i++) { scrollTo(0, y); await new Promise(r => setTimeout(r, 80)); } scrollTo(0, 0); await new Promise(r => setTimeout(r, 400)); })()` });
+    await s('Runtime.evaluate', { awaitPromise: true, expression: `(async () => { const h = innerHeight; for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 40; y += h, i++) { scrollTo({ left: 0, top: y, behavior: 'instant' }); await new Promise(r => setTimeout(r, 80)); } scrollTo({ left: 0, top: 0, behavior: 'instant' }); const open = [...document.images].filter((i) => !i.complete && i.getClientRects().length); await Promise.race([Promise.all(open.map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }))), new Promise((r) => setTimeout(r, 3000))]); await new Promise(r => setTimeout(r, 400)); })()` });
 
     const ev = await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ cap: CONTRAST_CAP, style: !!args.style })})`, returnByValue: true });
     if (ev.exceptionDetails) throw new Error(`page probe failed: ${ev.exceptionDetails.exception?.description || ev.exceptionDetails.text}`);
@@ -806,7 +826,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
       }));
       await s('Runtime.evaluate', { expression: `document.querySelectorAll('[data-rc-i]').forEach(e => e.removeAttribute('data-rc-i'))` });
       const strings = new Set();
-      for (const t of p.text) { strings.add(t.color); for (const c of [...(byIdx.get(t.i)?.backgroundColors || []), ...(t.layers || [])]) strings.add(c); }
+      for (const t of p.text) { strings.add(t.color); for (const c of [...(byIdx.get(t.i)?.backgroundColors || []), ...(t.layers || []).flat()]) strings.add(c); }
       const list = [...strings];
       const conv = (await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ convert: list })})`, returnByValue: true })).result.value;
       const C = new Map(list.map((str, i) => [str, conv[i]]));
@@ -828,8 +848,16 @@ async function checkWidth(cdp, url, width, args, outDir) {
         // CDP colors first: one is a flat background, several are gradient stops. When CDP gives up
         // (it does for text next to overlapping inline children), use the paint-stack colors from the probe.
         let backs = null;
-        if (bgs && bgs.length) backs = bgs.map((b) => over(C.get(b), white));
-        else if (t.layers) backs = [[...t.layers].reverse().reduce((acc, l) => over(C.get(l), acc), white)];
+        // CDP ignores background-size, so a gradient underline would count as the background: use the probe there too.
+        if (bgs && bgs.length && !(t.partial && t.layers)) backs = bgs.map((b) => over(C.get(b), white));
+        else if (t.layers) {
+          backs = [white];
+          for (const stops of [...t.layers].reverse()) {
+            const next = new Map();
+            for (const b of backs) for (const c of stops) { const m = over(C.get(c), b); next.set(hex(m), m); }
+            backs = [...next.values()].slice(0, 64);
+          }
+        }
         if (!backs) {
           add('contrast', 'manual', t.selector, `background not measurable (filter, blend mode or complex stacking) behind "${t.text}"; sample the worst spot with contrast.mjs (${desc}, needs ${need}:1)`);
           continue;
@@ -886,7 +914,14 @@ async function checkWidth(cdp, url, width, args, outDir) {
     }
 
     // 5. Target size
-    for (const t of p.targets.slice(0, 40)) add('target-size', 'warn', t.selector, `${t.w} × ${t.h} px, below 24 × 24 (WCAG 2.5.8; check spacing exception)`);
+    const targets = new Map(); // same selector, same problem: one finding with the count and the smallest element
+    for (const t of p.targets) {
+      const g = targets.get(t.selector);
+      if (!g) targets.set(t.selector, { ...t, n: 1 });
+      else { g.n++; if (t.w * t.h < g.w * g.h) { g.w = t.w; g.h = t.h; } }
+    }
+    p.targets = [...targets.values()];
+    for (const t of p.targets.slice(0, 40)) add('target-size', 'warn', t.selector, `${t.n > 1 ? `${t.n} elements, smallest ` : ''}${t.w} × ${t.h} px, below 24 × 24 (WCAG 2.5.8; check spacing exception)`);
     if (p.targets.length > 40) add('target-size', 'warn', '…', `${p.targets.length - 40} more small targets`);
 
     // 6. Viewport meta
@@ -1096,8 +1131,11 @@ async function main() {
       const data = findDataFolder(process.cwd());
       const brand = data && fs.existsSync(path.join(data, 'brand.md')) ? readStyle(path.join(data, 'brand.md')) : {};
       const own = readStyle(args.direction);
-      if (!Object.keys(own).length) throw new Error('no style position found (expected "style:" with at least one axis in the front matter)');
       args.style = { ...brand, ...own };
+      if (!Object.keys(args.style).length) {
+        args.style = null;
+        process.stderr.write(`render-check: no style position in ${args.direction} or the brand profile; style-position skipped\n`);
+      }
     } catch (e) { usage(`direction ${args.direction}: ${e.message}`); }
     // Density and type contrast are judged at the tested width closest to 1280 px, from 1024 px up.
     const wide = args.widths.filter((w) => w >= 1024);
@@ -1121,8 +1159,11 @@ async function main() {
       const fw = await checkWidth(cdp, args.url, w, args, outDir);
       for (const f of fw) {
         // The same finding at several widths is reported once, at the first width, with alsoAt.
-        const key = `${f.check}|${f.severity}|${f.selector}|${f.detail}`;
-        if (seen.has(key)) { seen.get(key).alsoAt.push(w); continue; }
+        // Sizes change with fluid type, so they don't make it a new finding.
+        const same = f.check === 'target-size' ? '' : f.check === 'contrast' ? f.detail.replace(/\b\d+(?:\.\d+)?px\b/g, 'px') : f.detail;
+        const key = `${f.check}|${f.severity}|${f.selector}|${same}`;
+        const first = seen.get(key);
+        if (first) { if (first.width !== w && !first.alsoAt.includes(w)) first.alsoAt.push(w); continue; }
         f.alsoAt = [];
         seen.set(key, f);
         all.push(f);

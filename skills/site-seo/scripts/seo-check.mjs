@@ -183,9 +183,10 @@ function parseRobots(txt) {
 }
 function robotsMatcher(parsed, ua) {
   const token = ua.toLowerCase().split('/')[0].trim();
-  const own = parsed.groups.filter((g) => g.agents.some((a) => a !== '*' && (token === a || token.startsWith(a))));
-  const star = parsed.groups.filter((g) => g.agents.includes('*'));
-  const groups = [...own, ...star];
+  // RFC 9309, 2.2.1: the groups that name this crawler apply alone (closest name wins); the * groups only when none does.
+  const fit = (g) => Math.max(0, ...g.agents.map((a) => a.split('/')[0].trim()).filter((a) => a && a !== '*' && token.startsWith(a)).map((a) => a.length));
+  const best = Math.max(0, ...parsed.groups.map(fit));
+  const groups = best ? parsed.groups.filter((g) => fit(g) === best) : parsed.groups.filter((g) => g.agents.includes('*'));
   const rules = groups.flatMap((g) => g.rules).map((r) => {
     const anchored = r.path.endsWith('$');
     const body = (anchored ? r.path.slice(0, -1) : r.path).split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');

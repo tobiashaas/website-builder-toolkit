@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gradients, smooth scrolling</title>
+<style>html{scroll-behavior:smooth} body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#07131f;color:#fff} .tall{height:6000px}
+.btn{position:relative;display:inline-block;padding:12px 24px;color:#fff;font-size:clamp(14px,1vw + 10px,20px);background:linear-gradient(135deg,#f97316,#ea580c)} .btn span{position:absolute;inset:0}
+.big{background-size:200% 200%} .ok{background:linear-gradient(90deg,#1e3a8a,#172554)} .line{padding:12px;background:linear-gradient(#f97316,#f97316) 0 100%/100% 2px no-repeat}
+nav a{display:inline-block;height:18px;margin:2px;color:#fff;font-size:12px;line-height:18px}</style></head>
+<body><main><h1>Gradients</h1><div class="tall"></div>
+<a class="btn" href="#a">Orange button<span></span></a> <a class="btn big" href="#b">Moving gradient<span></span></a> <a class="btn ok" href="#c">Blue button<span></span></a> <p class="line">Underlined text</p>
+<nav aria-label="More"><a class="tiny" href="#d">One</a><a class="tiny" href="#e">Two</a><a class="tiny" href="#f">Three</a></nav>
+<img src="/lazy.svg" alt="Lazy" width="200" height="100" loading="lazy"></main></body></html>

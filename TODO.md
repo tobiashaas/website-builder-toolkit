@@ -31,7 +31,8 @@ State after 0.5.0 (2026-11-18). Items move to `CHANGELOG.md` when done. Changes 
 - [ ] `slop-lint`: better language detection for short German files.
 - [ ] `render-check`: interactive states (open menus and dialogs, hover, focus), JavaScript-driven animations (GSAP, sliders), opacity of parent elements in contrast.
 - [ ] `inventory` and `seo-check`: optional rendering through Chrome for JavaScript-built links and content; a real HTML parser instead of patterns.
-- [ ] `contrast.mjs`: parse `oklch()`, `display-p3` and named colors.
+- [ ] `render-check`: contrast of button text in `input type="submit"` and of placeholders; only text nodes are measured.
+- [ ] `contrast.mjs`: parse `display-p3` and named colors.
 - [ ] `seo-check`: confirm the recommended-property lists word for word against Google Search Central; merchant-listing requirements.
 
 ## Skills and docs

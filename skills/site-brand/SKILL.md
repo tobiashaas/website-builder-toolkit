@@ -70,5 +70,5 @@ Run whenever a profile names a `source_of_truth`, before any other skill relies 
 
 - Show the filled profile and the open questions. The human confirms before the design and copy skills uses it.
 - Set `Last reviewed` and the owner.
-- Run `node <site-audit>/scripts/slop-lint.mjs brand.md` once to check the front matter parses.
+- Run `node <skills>/site-audit/scripts/slop-lint.mjs brand.md` once to check the front matter parses (`<skills>`: the folder that holds the skill folders).
 - Changes to `website-builder/brand.md` are reviewed like code. An agent never edits the profile on its own initiative during a design task; it proposes changes in its report.

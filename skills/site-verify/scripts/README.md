@@ -8,12 +8,14 @@ Renders a live URL in the locally installed Chrome at several widths and measure
 
 ## Usage
 
+`<skills>` is the folder that holds the skill folders: `skills/` in this repository, your agent's skill folder after an install.
+
 ```sh
-node scripts/render-check.mjs https://example.com/
-node scripts/render-check.mjs https://example.com/ --widths 390,1440 --reduced-motion
-node scripts/render-check.mjs https://example.com/ --format json --no-out
-node scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
-node scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1440 --reduced-motion
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --format json --no-out
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
 ```
 
 | Option | Values | Default | Effect |
@@ -54,9 +56,9 @@ Per width, on a fresh tab:
 | `target-size` | warn | `a`, `button`, `input`, `select`, `textarea`, `[role=button]` smaller than 24 × 24 CSS px (WCAG 2.5.8); inline links inside running text are exempt |
 | `viewport-meta` | error | `user-scalable=no` or `maximum-scale` below 2; warn when the tag is missing |
 | `console` | warn | exceptions, `console.error`, error log entries, failed requests and HTTP 4xx/5xx responses |
-| `load` | error/warn | navigation failed, the document answered HTTP 400 or above (an error or block page was measured, often bot protection against headless Chrome), or no load event within 45 s |
+| `load` | error/warn | navigation failed, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s |
 
-The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`.
+The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`. Sizes may differ between the widths (fluid type); the first one is shown. Small targets with the same selector are one finding with their number and the smallest size.
 
 ### `style-position` (with `--direction`)
 

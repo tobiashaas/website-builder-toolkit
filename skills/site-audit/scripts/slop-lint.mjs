@@ -250,20 +250,43 @@ const RULES = [
     message: 'Hype word.',
     fix: 'Say what the product does, concretely: the task, the number, the result.',
     detect: [
-      { scope: 'text', re: (env) => env.lang === 'de' ? wordRe(LISTS.hypeDe) : wordRe(LISTS.hypeEn) },
+      { scope: 'text', re: (env) => langRe(env, LISTS.hypeDe, LISTS.hypeEn) },
     ] },
   { id: 'copy/soft-hype-word', severity: 'warn',
     message: 'Inflated word that usually hides a missing specific.',
     fix: 'Replace with the concrete claim (what changes, for whom, by how much) or delete.',
     detect: [
-      { scope: 'text', re: (env) => env.lang === 'de' ? wordRe(LISTS.softHypeDe) : wordRe(LISTS.softHypeEn) },
+      { scope: 'text', re: (env) => langRe(env, LISTS.softHypeDe, LISTS.softHypeEn) },
     ] },
   { id: 'copy/ai-phrase', severity: 'warn',
     message: 'Stock phrase typical of generated copy.',
     fix: 'Start with the reader\'s situation or the concrete offer; cut the throat-clearing.',
     detect: [
-      { scope: 'text', re: (env) => env.lang === 'de' ? wordRe(LISTS.aiPhraseDe) : wordRe(LISTS.aiPhraseEn) },
+      { scope: 'text', re: (env) => langRe(env, LISTS.aiPhraseDe, LISTS.aiPhraseEn) },
     ] },
+  { id: 'copy/staccato-slogan', severity: 'warn',
+    message: 'Slogan made of clipped sentences ("Get found. Get chosen. Get growing.").',
+    fix: 'One sentence that says what the reader gets, with a reason or a number.',
+    detect: [
+      // Three or more sentences of one to three words, or two that start with the same word.
+      { scope: 'blocktext', check: (s) => {
+        const m = /^\s*((?:\p{L}[\p{L}'’-]*(?:\s+\p{L}[\p{L}'’-]*){0,2}\s*[.!]\s*)+(?:\p{L}[\p{L}'’-]*(?:\s+\p{L}[\p{L}'’-]*){0,2})?)\s*$/u.exec(s);
+        if (!m) return null;
+        const parts = m[1].split(/[.!]/).map((x) => x.trim().split(/\s+/)).filter((x) => x[0]);
+        if (parts.length < 2 || parts.some((w) => w.length === 1 && w[0].length < 4)) return null; // Mon. Tue. Wed., abbreviations
+        const first = parts.map((w) => w[0].toLowerCase());
+        const echo = parts[0].length > 1 && (first.every((w) => w === first[0]) || first.every((w) => /^(?:one|two|three|four|eine?|zwei|drei|vier)$/.test(w)));
+        return parts.length >= 3 || echo ? s.search(/\S/) : null; } },
+      { scope: 'text', re: /\b(?:built|made|designed|created|run) by (\p{L}{3,}),? for \1(?!\p{L})/iu },
+      { scope: 'text', re: /(?<!\p{L})von (\p{L}{4,}?)n? für \1n?(?!\p{L})/iu },
+    ] },
+  { id: 'copy/numbered-label', severity: 'warn',
+    message: 'Numbered labels ("01 / Service", "02 · Delivery") on content that has no order.',
+    fix: 'Drop the numbers. Keep them only where the reader does the steps in that order.',
+    detect: [{ scope: 'file', check: (f) => {
+      const hits = f.blockText.filter((b) => /^\s*0\d\s*[/·|–—-]\s*\p{L}/u.test(b.text));
+      const seen = (d) => hits.some((b) => b.text.trim().startsWith(d));
+      return seen('01') && seen('02') ? hits[0].start + hits[0].text.search(/\S/) : null; } }] },
   { id: 'copy/greeting-headline', severity: 'warn',
     message: 'Greeting as a headline ("Welcome back").',
     fix: 'Lead with the most useful information or the next action, not a greeting.',
@@ -511,6 +534,8 @@ const SEV_RANK = { info: 1, warn: 2, error: 3 };
 // "li:hover > ul", "li:hover .sub-menu": the hovered item reveals a list or a panel named like a submenu.
 const SUBMENU_HOVER_RE = /:hover\b[^,]*[\s>+~](?:(?:ul|ol)(?![\w-])|[\w-]*\.[\w-]*(?:sub-?menu|dropdown)[\w-]*)[^\s>+~]*$/i;
 const SUBMENU_OPEN_RE = /:focus-within|aria-expanded|:popover-open|\[open\]|\.(?:is-|--)?(?:open|active|expanded)\b|-(?:open|expanded)\b/i;
+// Word lists exist for German and English; any other language gets none of them.
+function langRe(env, de, en) { return env.lang === 'de' ? wordRe(de) : env.lang === 'en' ? wordRe(en) : null; }
 function wordRe(list, flags = 'iu') {
   const parts = (list || []).filter(Boolean);
   return parts.length ? new RegExp(`(?<!${WB})(?:${parts.join('|')})(?!${WB})`, flags) : null;
@@ -860,8 +885,7 @@ function findProjectData(start) {
 function loadDirection(file) {
   const src = fs.readFileSync(file, 'utf8');
   const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(src);
-  if (!m) throw new Error('no front matter');
-  return (parseYaml(m[1]) || {}).style;
+  return m ? (parseYaml(m[1]) || {}).style : undefined;
 }
 function loadSetup(dataDir) {
   const f = dataDir && path.join(dataDir, 'setup.md');
@@ -872,7 +896,7 @@ function loadSetup(dataDir) {
 }
 
 function createFile(rel, raw, kind, ext) {
-  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
+  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], blockText: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
 }
 function lineInfo(raw) {
   const starts = [0];
@@ -897,6 +921,7 @@ function maskBraces(s) {
   return out;
 }
 
+const TEXT_BLOCK_RE = /^(?:h[1-6]|p|span|div|li)$/;
 function analyzeMarkup(f, work, from, to, jsx) {
   const stack = [];
   let last = from;
@@ -919,7 +944,11 @@ function analyzeMarkup(f, work, from, to, jsx) {
     const closing = m[1] === '/', name = m[2].toLowerCase(), attrs = m[3] || '', self = m[4] === '/';
     if (closing) {
       const k = stack.map((e) => e.name).lastIndexOf(name);
-      if (k !== -1) stack.length = k;
+      if (k !== -1) {
+        // Whole text of a heading, paragraph or label, tags blanked so that positions stay right.
+        if (TEXT_BLOCK_RE.test(name) && !jsx) f.blockText.push({ start: stack[k].from, text: maskRe(work.slice(stack[k].from, m.index), /<[^>]*>/g) });
+        stack.length = k;
+      }
       continue;
     }
     const attrBase = m.index + 1 + m[2].length;
@@ -935,7 +964,7 @@ function analyzeMarkup(f, work, from, to, jsx) {
       re.lastIndex = last;
       continue;
     }
-    if (!self && !VOID_TAGS.has(name)) stack.push({ name, ctx, ...nav });
+    if (!self && !VOID_TAGS.has(name)) stack.push({ name, ctx, from: re.lastIndex, ...nav });
   }
   handleText(last, work.slice(last, to));
 }
@@ -1161,7 +1190,7 @@ function buildModel(rel, raw, ext, opts = {}) {
 }
 
 function detectLang(f) {
-  if (f.htmlLang === 'de' || f.htmlLang === 'en') return f.htmlLang;
+  if (/^[a-z]{2}$/.test(f.htmlLang || '')) return f.htmlLang === 'de' || f.htmlLang === 'en' ? f.htmlLang : 'other';
   const txt = f.textSegs.map((s) => s.text).join(' ').slice(0, 30000);
   const de = (txt.match(/(?<!\p{L})(?:und|der|die|das|nicht|mit|für|Sie|wir|ist|eine?|auf|zu|auch|oder|wie|bei|Ihre?)(?!\p{L})/gu) || []).length;
   const en = (txt.match(/(?<!\p{L})(?:the|and|with|for|you|your|is|are|to|of|we|this|that|or|on|in)(?!\p{L})/gu) || []).length;
@@ -1275,6 +1304,8 @@ function lintFile(f, cfg) {
           }
           hits.push(...h);
         }
+      } else if (d.scope === 'blocktext') {
+        for (const seg of f.blockText) hits.push(...normalizeHits(d.check(seg.text, env), seg.start));
       } else if (d.scope === 'class') {
         for (const seg of f.classSegs) hits.push(...(d.check ? normalizeHits(d.check(seg.text, env), seg.start) : runRegex(re, seg.text, seg.start, d.unless)));
       } else if (d.scope === 'decl') {
@@ -1390,11 +1421,11 @@ function parseArgs(argv) {
   return a;
 }
 function usage(err) {
-  const txt = `Usage: node scripts/slop-lint.mjs [paths...] [options]
+  const txt = `Usage: node slop-lint.mjs [paths...] [options]
   --brand <brand.md>        brand profile (YAML front matter) for brand/* rules
   --direction <file>        confirmed direction (YAML front matter with style:) for direction/* rules
   --adapter <list>          acss | tailwind | etch | bricks (comma-separated)
-  --lang <de|en|auto>       copy language (default: auto per file)
+  --lang <de|en|auto|...>   copy language (default: auto per file); other codes skip the word lists
   --format <text|json|md>   output format (md only with --list-rules)
   --fail-on <error|warn|info|none>   exit 1 if findings at/above this level (default: error)
   --config <file>           config file (default: ./.slop-lint.json if present)
@@ -1435,8 +1466,11 @@ function main() {
   const setupAdapters = [setup.framework, setup.builder].map((v) => String(v || '').toLowerCase()).filter((v) => ['acss', 'tailwind', 'etch', 'bricks'].includes(v)).join(',');
   const adapters = new Set(String(args.adapters ?? fileCfg.adapter ?? fileCfg.adapters ?? setupAdapters).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
   for (const a of adapters) if (!['acss', 'tailwind', 'etch', 'bricks'].includes(a)) usage(`unknown adapter ${a}`);
-  const lang = String(args.lang ?? fileCfg.lang ?? setup.language ?? 'auto').toLowerCase();
-  if (!['de', 'en', 'auto'].includes(lang)) usage(`unknown lang ${lang}`);
+  // de-AT counts as de; every other language tag runs the rules that don't depend on a word list.
+  const langIn = String(args.lang ?? fileCfg.lang ?? setup.language ?? 'auto').trim().toLowerCase() || 'auto';
+  if (langIn !== 'auto' && langIn !== 'other' && !/^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/.test(langIn)) usage(`unknown lang ${langIn}`);
+  const lang = langIn === 'auto' ? 'auto' : /^(?:de|en)(?![a-z0-9])/.test(langIn) ? langIn.slice(0, 2) : 'other';
+  if (lang === 'other') process.stderr.write(`slop-lint: no word lists for language "${langIn}"; copy is checked by the language-neutral and brand rules only\n`);
   const format = args.format;
   if (!['text', 'json'].includes(format)) usage(`unknown format ${format}`);
   const failOn = args.failOn ?? fileCfg.failOn ?? 'error';
@@ -1459,8 +1493,8 @@ function main() {
   const brandStyle = parseStyle(brand?.style), dirStyle = parseStyle(directionStyle);
   if (brandStyle.error) usage(`brand profile ${brandPath}: ${brandStyle.error}`);
   if (dirStyle.error) usage(`direction ${directionPath}: ${dirStyle.error}`);
-  if (directionPath && !Object.keys(dirStyle.style).length) usage(`direction ${directionPath}: no style position found (expected "style:" with at least one axis in the front matter)`);
   const style = { ...brandStyle.style, ...dirStyle.style };
+  if (directionPath && !Object.keys(style).length) process.stderr.write(`slop-lint: no style position in ${directionPath} or the brand profile; direction/* rules skipped\n`);
   const cfg = {
     lang, adapters, brand, overrides, style,
     thresholds: { ...THRESHOLDS, ...(fileCfg.thresholds || {}) },
@@ -1470,6 +1504,8 @@ function main() {
     mdCode: args.mdCode || !!fileCfg.markdownCode,
   };
   const files = [];
+  // A path that isn't there means something was not checked: exit 2, never a clean result.
+  const missing = args.paths.filter((p) => !fs.existsSync(path.resolve(p)));
   for (const p of args.paths.length ? args.paths : ['.']) walk(path.resolve(p), files, cfg);
   // The brand profile lists banned words on purpose: never lint it as copy, only report that it parsed.
   if (brandPath) {
@@ -1486,7 +1522,7 @@ function main() {
   for (const x of findings) count[x.severity]++;
   const flagged = new Set(findings.map((x) => x.file)).size;
   if (format === 'json') {
-    process.stdout.write(JSON.stringify({ tool: 'slop-lint', version: 1, filesScanned: files.length, summary: { ...count, files: flagged },
+    process.stdout.write(JSON.stringify({ tool: 'slop-lint', version: 1, filesScanned: files.length, missing, summary: { ...count, files: flagged },
       options: { lang, adapters: [...adapters], brand: brandPath || null, direction: directionPath || null, style, failOn }, findings }, null, 2) + '\n');
   } else {
     for (const x of findings) process.stdout.write(`${x.file}:${x.line}:${x.column}  ${x.severity.padEnd(5)}  ${x.rule}  ${x.message}  → ${x.fix}\n`);
@@ -1494,6 +1530,8 @@ function main() {
   }
   const min = SEV_RANK[failOn] || Infinity;
   process.exitCode = findings.some((x) => SEV_RANK[x.severity] >= min) ? 1 : 0;
+  if (missing.length) process.exitCode = 2;
+  else if (!files.length) process.stderr.write('slop-lint: no file to check (wrong folder, file type or ignore list?)\n');
 }
 
 main();

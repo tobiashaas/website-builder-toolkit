@@ -79,6 +79,11 @@ const same = [
   ['hsl(0.5turn 100% 50%)', '#00ffff'],
   ['hsla(240, 100%, 50%, 1)', '#0000ff'],
   ['white', '#ffffff'],
+  // Reference values read from a Chrome 159 sRGB canvas.
+  ['oklch(0.5 0.1 250)', 'rgb(50 102 154)'],
+  ['oklch(70% 0.3 150)', 'rgb(0 203 0)'],
+  ['oklch(0.4 40% 0.5turn)', 'oklch(0.4 0.16 180deg)'],
+  ['oklch(0.9 none none)', 'rgb(222 222 222)'],
 ];
 for (const [a, b] of same) {
   test(`parse ${a}`, () => {
@@ -87,6 +92,8 @@ for (const [a, b] of same) {
     assert(near(ra, rb, 0.02), `${ra} vs ${rb}`);
   });
 }
+
+test('oklch() with alpha is composited', () => assert(pair('oklch(0.6 0.25 30 / 50%)', '#fff').json.results[0].composited, 'not composited'));
 
 // ---------------- alpha compositing ----------------
 test('rgba(0,0,0,.5) over #fff composites to mid grey (~3.95-4.0:1)', () => {
@@ -144,6 +151,16 @@ test('--suggest on a dark surface proposes a lighter shade', () => {
 });
 test('passing pairs carry no suggestions', () => {
   assert(!pair('#000', '#fff', '--suggest').json.results[0].suggestions, 'unexpected suggestions');
+});
+
+// ---------------- mid-lightness fills ----------------
+test('dark text on a mid-lightness fill passes with a note and a darker fill', () => {
+  const r = run(['#111111', '#4575f3', '--format', 'json']);
+  const x = JSON.parse(r.stdout).results[0];
+  assert(r.status === 0 && x.pass && x.midFill && x.midFill.ratio >= 4.5, r.stdout);
+});
+test('no note on light fills, for white text and for UI colors', () => {
+  for (const a of [['#111111', '#ffd400'], ['#ffffff', '#1d4ed8'], ['#111111', '#4575f3', '--kind', 'ui']]) assert(!/note:/.test(run(a).stdout), a.join(' '));
 });
 
 // ---------------- APCA (reference values from apca-w3 0.1.9, 0.0.98G-4g) ----------------
