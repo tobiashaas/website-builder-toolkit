@@ -40,6 +40,8 @@ Brand values (colors, fonts, scale, radius, voice) come from the project's brand
 - **No pure `#000` text on pure `#fff`** for long reading; use the darkest neutral token.
 - **Borders, separators and states also work in forced colors.** Windows High Contrast removes `box-shadow` and gradient backgrounds. An input edge or a selected state carried only by a shadow or a background image disappears.
   - Fix: a real `border` or `outline`, or one under `@media (forced-colors: active)` with a system color (`CanvasText`, `ButtonText`, `Highlight`).
+- **`contrast-color()` only where the background is unknown while you write the CSS** (picked in the CMS or by the user). It returns only black or white, so a fixed brand surface keeps the text color from the profile. The specification asks browsers only for the contrast of large text (3:1); measure the rendered pair.
+  - Fix: a static text and background pair first, then the function inside `@supports (color: contrast-color(red)) { … }`. With `var()` inside, a `color` line above it does not work as a fallback (lint `css/contrast-color-fallback`).
 - **Opacity for color is a smell.** `text-white/60` on a photo or gradient has unpredictable contrast; use a defined muted token on a defined surface.
 
 ## Icons

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Six rules drafted from Modern Web Guidance v1.0.5 and reworked after a vote of five review agents.
+
+- `site-accessibility`: no menu roles on site navigation, submenus with a real button and never by hover alone, current page marked with `aria-current="page"` and more than color.
+- `site-design`: header navigation links are never cut off or overlapping; `contrast-color()` only for backgrounds unknown while writing the CSS, with `@supports`.
+- `site-polish`: skeletons reserve space, respect reduced motion and announce loading once.
+- `slop-lint` (57 rules): `a11y/nav-menu-role`, `a11y/nav-hash-toggle`, `a11y/hover-only-submenu`, `css/contrast-color-fallback`.
+- `render-check`: new checks `nav-current` and `nav-fit`.
+
 ## 0.5.0 (2026-11-18)
 
 Skills

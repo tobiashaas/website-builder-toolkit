@@ -28,6 +28,7 @@ This is orientation, not legal advice. Whether a site falls under the BFSG, and 
 
 - Do not report "accessible" or "WCAG compliant" from an automated scan. Tools find a part of the issues; the rest needs a person or a keyboard. Write "no automated violations; manual checks: …".
 - Do not add ARIA when a native element does the job. Use `<button>`, `<a href>`, `<nav>`, `<dialog>`, `<details>`, `<label>`; ARIA only for patterns HTML lacks, and then the full pattern (roles, states, keys).
+- Do not put `role="menu"`, `menubar` or `menuitem` on the links of a site navigation. These roles promise arrow-key handling that a list of links doesn't have. Use `<nav>` with a list of links, and a `<button aria-expanded>` for each submenu. Keep the roles only with the complete ARIA menubar keyboard pattern (lint `a11y/nav-menu-role`).
 - Do not use `<div>` or `<span>` with a click handler as a control. Links go somewhere (`<a href>`); buttons do something (`<button type="button">`).
 - Do not set a positive `tabindex`. Use `0` to make a custom widget focusable, `-1` for programmatic focus, otherwise fix the DOM order.
 - Do not remove the focus outline without a replacement. Use `:focus-visible { outline: 2px solid <token>; outline-offset: 2px }` with ≥ 3:1 against the adjacent colors.
@@ -51,7 +52,7 @@ Level in brackets. **New in 2.2** marked. Full text: [Understanding WCAG 2.2](ht
 - [ ] 1.3.1 Info and relationships (A): landmarks (`header`, `nav`, `main` once, `footer`, `aside`), one `h1`, no skipped heading levels, lists as lists, data tables with `<th scope>` and `<caption>`, no layout tables, form fields grouped with `fieldset`/`legend`.
 - [ ] 1.3.2 Meaningful sequence (A): DOM order matches visual order; no `order`/grid placement that reorders reading.
 - [ ] 1.3.5 Identify input purpose (AA): `autocomplete` on personal data fields (`name`, `email`, `tel`, `street-address`, `postal-code`, `current-password`, `one-time-code`).
-- [ ] 1.4.1 Use of color (A): links in running text underlined, or ≥ 3:1 against surrounding text plus a non-color cue on hover and focus.
+- [ ] 1.4.1 Use of color (A): links in running text underlined, or ≥ 3:1 against surrounding text plus a non-color cue on hover and focus. The current page in the navigation is marked by more than color: underline, bar, weight or shape.
 - [ ] 1.4.3 Contrast minimum (AA): text 4.5:1, large text (≥ 24 px, or ≥ 18.66 px bold) 3:1. **AAA option** 1.4.6: 7:1 and 4.5:1.
 - [ ] 1.4.4 Resize text (AA): 200 % zoom without loss; type in `rem`, no fixed heights on text containers.
 - [ ] 1.4.10 Reflow (AA): no horizontal scroll at 320 CSS px wide (1280 px at 400 %), except data tables, maps and code.
@@ -62,6 +63,7 @@ Level in brackets. **New in 2.2** marked. Full text: [Understanding WCAG 2.2](ht
 ### Operable
 
 - [ ] 2.1.1 Keyboard (A), 2.1.2 no keyboard trap (A): every action works with Tab, Shift+Tab, Enter, Space, Esc and arrow keys where the pattern needs them.
+- [ ] 2.1.1 in navigation: a submenu opens with click, Enter and Space on a real `<button type="button">` that exposes its state (`aria-expanded`, or the browser does it with `popovertarget` or `<details>`). Hover may open it too, never as the only way. If the parent item has its own page, link and button are two controls (lint `a11y/nav-hash-toggle`, `a11y/hover-only-submenu`; the rest is the keyboard walk).
 - [ ] 2.2.2 Pause, stop, hide (A): carousels, tickers and autoplay video have a pause control.
 - [ ] 2.3.1 Three flashes (A). **AAA option** 2.3.3 Animation from interactions: motion triggered by interaction can be turned off; honor `prefers-reduced-motion`.
 - [ ] 2.4.1 Bypass blocks (A): a skip link to `<main>` as the first focusable element, visible on focus.
@@ -90,7 +92,7 @@ Level in brackets. **New in 2.2** marked. Full text: [Understanding WCAG 2.2](ht
 <!-- slop-lint-disable-next-line copy/soft-hype-word: WCAG principle name -->
 ### Robust
 
-- [ ] 4.1.2 Name, role, value (A): custom widgets expose role, name and state (`aria-expanded`, `aria-pressed`, `aria-current="page"`); state changes update.
+- [ ] 4.1.2 Name, role, value (A): custom widgets expose role, name and state (`aria-expanded`, `aria-pressed`); state changes update. If a navigation contains the current page, that link has `aria-current="page"`; a parent section gets the style, not the attribute (`render-check` `nav-current`).
 - [ ] 4.1.3 Status messages (AA): "added to cart", "3 results", form success announced with `role="status"` or `aria-live="polite"` without moving focus.
 - [ ] 4.1.1 Parsing is obsolete in 2.2. Do not report it; invalid markup matters only where it breaks 1.3.1 or 4.1.2.
 

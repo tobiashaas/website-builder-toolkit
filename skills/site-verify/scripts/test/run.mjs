@@ -120,6 +120,17 @@ test('priority: high-priority hero and lazy image below the fold pass', () => no
 const prioBad = find(bad, (f) => f.check === 'image-priority');
 test('priority: small images are not treated as the hero', () => assert(prioBad.length === 0, JSON.stringify(prioBad)));
 
+// Navigation: current page marked, links fit in the header.
+const nav = await run([`${base}/nav-bad.html`, '--widths', '390,1280', ...common]);
+const navHit = (check, severity, re) => (f) => f.check === check && f.severity === severity && re.test(f.detail);
+test('nav: link to this page without aria-current is a warning', () => has(nav, navHit('nav-current', 'warn', /"This page"/), 'missing aria-current'));
+test('nav: current page marked by color alone is a manual check', () => has(nav, navHit('nav-current', 'manual', /"This page"/), 'color only missing'));
+test('nav: cut-off link is a warning', () => has(nav, navHit('nav-fit', 'warn', /cut off/), 'cut off missing'));
+test('nav: overlapping links are a warning', () => has(nav, navHit('nav-fit', 'warn', /overlaps/), 'overlap missing'));
+test('nav: wrapped header navigation is a manual check, once', () => assert(find(nav, navHit('nav-fit', 'manual', /rows/)).length === 1, JSON.stringify(find(nav, (f) => f.check === 'nav-fit'))));
+const navOk = await run([`${base}/nav-ok.html`, '--widths', '390,1280', ...common]);
+test('nav: logo, language switcher, jump links, closed menu, scroll strip, wrapped footer and ::after bar pass', () => none(navOk, (f) => f.check === 'nav-current' || f.check === 'nav-fit', JSON.stringify(find(navOk, (f) => f.check.startsWith('nav-')))));
+
 // CSS effect: declarations whose removal changes no computed style. Framework and core stylesheets are left out on their own.
 const css = await run([`${base}/css-effect.html`, '--widths', '390,1280', '--css-effect', ...common]);
 const noEffect = (prop, sel) => (f) => f.check === 'css-no-effect' && f.severity === 'warn' && f.selector.endsWith(`› ${sel}`) && f.detail.startsWith(`${prop}:`);

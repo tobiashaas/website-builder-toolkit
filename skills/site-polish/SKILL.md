@@ -37,6 +37,8 @@ When stuck: remove something; look at one element at three times the size; compa
 
 Map every state and design the unhappy ones: empty, loading, error, success, offline, very long content, very short content, no image. The end of a flow is what people remember; success should be more than a label swap.
 
+Skeletons reserve the size of the expected content without clipping it, so nothing jumps when it arrives. A shimmer runs only under `prefers-reduced-motion: no-preference` and ends with the loading. The placeholders are `aria-hidden="true"` and `inert`; one `role="status"` element per loading area, outside them and in the page from the start, says once that it is loading.
+
 ## Details people feel (check these first)
 
 | Check | Rule |

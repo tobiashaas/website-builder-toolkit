@@ -49,6 +49,8 @@ Per width, on a fresh tab:
 | `image-alt` | error | rendered `img` without an `alt` attribute |
 | `image-priority` | error, warn | the largest `img` in the first viewport (at least 15 % of it, a stand-in for the LCP image) has `loading="lazy"` (error) or no `fetchpriority="high"` (warn); more than two images with `fetchpriority="high"` (warn). CSS background images are not considered |
 | `accessible-name` | error | link or button without text, `aria-label`, `aria-labelledby`, `title` or an `img alt` inside |
+| `nav-current` | warn / manual | a navigation links to the current page without `aria-current="page"` (warn; footers and logo, language and jump links are skipped); the current link differs from its neighbors at most by color (manual) |
+| `nav-fit` | warn / manual | links of the navigation in the page header are cut off or overlap another link or button (warn), or run over several rows (manual, wrapping can be intended). Measured at normal text size; test 200 % by hand |
 | `target-size` | warn | `a`, `button`, `input`, `select`, `textarea`, `[role=button]` smaller than 24 × 24 CSS px (WCAG 2.5.8); inline links inside running text are exempt |
 | `viewport-meta` | error | `user-scalable=no` or `maximum-scale` below 2; warn when the tag is missing |
 | `console` | warn | exceptions, `console.error`, error log entries, failed requests and HTTP 4xx/5xx responses |

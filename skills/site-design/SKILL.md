@@ -90,6 +90,7 @@ Load `site-copy` and the language file. The short version:
 - Do not default to centered stacks, three equal cards, bento grids or picture-beside-form. Size by importance.
 - One primary action, at most one secondary.
 - Check the widest viewport: no dead bands without content or purpose.
+- Header navigation: no link is cut off, overlaps its neighbors or becomes unreachable at any width of the full set, at 200 % text size and with the longest language version. Collapse it at a width where the longest real labels still fit, or let it wrap on purpose (`render-check` `nav-fit`).
 - The smallest viewing size is its own layout. Text people need stays at 16 px or more there.
 - **Dashboards:** the key figure is visually dominant (size, contrast), not just top-left. Show consequences, not raw counters ("3 devices out of contract in 14 days"). Standard charts (line, bar, heatmap). Overview first, detail on click. A short plain-language summary of what changed. Every chart leads to its table.
 - **Tables:** few columns, absolute values, precomputed comparisons (a delta column), numbers right-aligned, sticky header on long tables, row hover or zebra striping on wide ones, cards or fewer columns on phones.

@@ -219,6 +219,18 @@ const RULES = [
         return r && r.max / r.min > 2.5
           ? { index: d.valueIndex, message: `Fluid font size: maximum is ${(r.max / r.min).toFixed(1)} times the minimum (limit 2.5).` } : null; } },
     ] },
+  { id: 'css/contrast-color-fallback', severity: 'warn',
+    message: 'contrast-color() without a working fallback color.',
+    fix: 'Set a static color first and put the contrast-color() line inside @supports (color: contrast-color(red)) { … }. With var() inside, an earlier color line in the same rule is not used as fallback.',
+    detect: [
+      { scope: 'decl', check: (d, b) => {
+        const at = d.value.search(/\bcontrast-color\(/i);
+        if (at === -1) return null;
+        if (b.ancestors.some((a) => /^@supports\b(?!\s*not\b)[^{]*contrast-color\(/i.test(a))) return null;
+        // var() makes the declaration valid at parse time, so it fails late and the text inherits its color.
+        if (!d.prop.startsWith('--') && !/\bvar\(/i.test(d.value) && b.decls.some((x) => x.prop === d.prop && x.index < d.index)) return null;
+        return d.valueIndex + at; } },
+    ] },
 
   // ---------------- perf ----------------
   { id: 'perf/lazy-high-priority', severity: 'error',
@@ -396,6 +408,23 @@ const RULES = [
     message: 'Image without alt text.',
     fix: 'Add alt describing the content, or alt="" if purely decorative.',
     detect: [{ scope: 'markup', check: (f) => f.marks.imgNoAlt }] },
+  { id: 'a11y/nav-menu-role', severity: 'warn',
+    message: 'Links in <nav> with application menu roles (menu, menubar, menuitem).',
+    fix: 'Remove the roles; use a list of links, and a <button aria-expanded> for each submenu. Keep them only with the full arrow-key pattern of the ARIA menubar, and then disable this line with the reason.',
+    detect: [{ scope: 'markup', check: (f) => f.marks.navMenuRole }] },
+  { id: 'a11y/nav-hash-toggle', severity: 'warn',
+    message: 'Submenu in <nav> opened by a link that goes nowhere (href="#").',
+    fix: 'Use <button type="button" aria-expanded="false"> as the trigger. If the parent item has its own page, keep that link and put the button next to it.',
+    detect: [{ scope: 'markup', check: (f) => f.marks.navHashToggle }] },
+  { id: 'a11y/hover-only-submenu', severity: 'info',
+    message: 'Submenu shown on :hover, with no keyboard or open state in this file.',
+    fix: 'Open the submenu with a <button aria-expanded> and style the open state; hover may stay as an extra. Ignore this if the open state is in another file.',
+    detect: [
+      { scope: 'block', check: (b, f) => {
+        if (!b.chain.split(',').some((s) => SUBMENU_HOVER_RE.test(s.trim()))) return null;
+        const d = b.decls.find((x) => (x.prop === 'display' && x.value !== 'none') || (x.prop === 'visibility' && x.value === 'visible') || (x.prop === 'opacity' && parseFloat(x.value) > 0));
+        return d && !SUBMENU_OPEN_RE.test(f.css) ? d.index : null; } },
+    ] },
   { id: 'a11y/vague-link-text', severity: 'warn',
     message: 'Vague link text ("Click here", "Hier klicken").',
     fix: 'Make the link text name the destination ("Download the price list").',
@@ -479,6 +508,9 @@ const SEV_RANK = { info: 1, warn: 2, error: 3 };
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
+// "li:hover > ul", "li:hover .sub-menu": the hovered item reveals a list or a panel named like a submenu.
+const SUBMENU_HOVER_RE = /:hover\b[^,]*[\s>+~](?:(?:ul|ol)(?![\w-])|[\w-]*\.[\w-]*(?:sub-?menu|dropdown)[\w-]*)[^\s>+~]*$/i;
+const SUBMENU_OPEN_RE = /:focus-within|aria-expanded|:popover-open|\[open\]|\.(?:is-|--)?(?:open|active|expanded)\b|-(?:open|expanded)\b/i;
 function wordRe(list, flags = 'iu') {
   const parts = (list || []).filter(Boolean);
   return parts.length ? new RegExp(`(?<!${WB})(?:${parts.join('|')})(?!${WB})`, flags) : null;
@@ -840,7 +872,7 @@ function loadSetup(dataDir) {
 }
 
 function createFile(rel, raw, kind, ext) {
-  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], marks: { imgNoAlt: [], imgLazyHigh: [] }, htmlLang: null };
+  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
 }
 function lineInfo(raw) {
   const starts = [0];
@@ -892,6 +924,7 @@ function analyzeMarkup(f, work, from, to, jsx) {
     }
     const attrBase = m.index + 1 + m[2].length;
     const ctx = processAttrs(f, name, attrs, attrBase, m.index, jsx);
+    const nav = checkNav(f, stack, name, attrs, m.index);
     if (RAW_TAGS.has(name) && !self) {
       const close = new RegExp(`</${name}\\s*>`, 'ig');
       close.lastIndex = re.lastIndex;
@@ -902,9 +935,30 @@ function analyzeMarkup(f, work, from, to, jsx) {
       re.lastIndex = last;
       continue;
     }
-    if (!self && !VOID_TAGS.has(name)) stack.push({ name, ctx });
+    if (!self && !VOID_TAGS.has(name)) stack.push({ name, ctx, ...nav });
   }
   handleText(last, work.slice(last, to));
+}
+
+// Menu roles and dead submenu triggers inside <nav>. Returns the state the element passes on to its children.
+function checkNav(f, stack, name, attrs, tagIndex) {
+  const attr = (k) => { const m = new RegExp(`(?:^|\\s)${k}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\\{\\s*["']([^"']*)["']\\s*\\})`, 'i').exec(attrs); return m ? (m[1] ?? m[2] ?? m[3]).trim().toLowerCase() : null; };
+  const parent = stack[stack.length - 1];
+  const inNav = name === 'nav' || attr('role') === 'navigation' || !!parent?.inNav;
+  if (!inNav) return {};
+  // The outermost element with a menu role is the one to report, and only if links sit in it:
+  // a command menu made of buttons is a legitimate use.
+  const menuRole = parent?.menuRole ?? (/^menu(?:bar|item(?:checkbox|radio)?)?$/.test(attr('role') || '') ? tagIndex : null);
+  const href = name === 'a' ? attr('href') : null;
+  if (href !== null && menuRole !== null && !f.marks.navMenuRole.includes(menuRole)) f.marks.navMenuRole.push(menuRole);
+  if (href !== null && (href === '#' || href === '' || href.startsWith('javascript:'))) {
+    if (attr('aria-haspopup') !== null || attr('aria-expanded') !== null) f.marks.navHashToggle.push(tagIndex);
+    else if (parent) parent.hashLink = tagIndex; // reported when a nested list follows; "back to top" has none
+  } else if ((name === 'ul' || name === 'ol') && parent?.hashLink !== undefined) {
+    f.marks.navHashToggle.push(parent.hashLink);
+    delete parent.hashLink;
+  }
+  return { inNav, menuRole };
 }
 
 function processAttrs(f, name, attrs, base, tagIndex, jsx) {

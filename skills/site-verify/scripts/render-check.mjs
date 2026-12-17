@@ -267,7 +267,7 @@ function pageProbe(opts) {
   };
   const exposed = (el) => !el.closest('[aria-hidden="true"], [inert]');
   const sample = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 50);
-  const out = { vw: docEl.clientWidth, sw: docEl.scrollWidth, title: document.title, overflow: [], gradient: [], animations: [], images: [], names: [], targets: [], text: [], viewport: null, hero: null, highPriority: 0, style: null };
+  const out = { vw: docEl.clientWidth, sw: docEl.scrollWidth, title: document.title, overflow: [], gradient: [], animations: [], images: [], names: [], targets: [], text: [], viewport: null, hero: null, highPriority: 0, navs: [], style: null };
 
   // 1. Reflow: outermost elements past the right edge; skip fixed subtrees and descendants of x-clipping boxes.
   if (out.sw > out.vw) {
@@ -332,6 +332,81 @@ function pageProbe(opts) {
     const share = (w * h) / vpArea;
     if (share < 0.15 || (out.hero && share <= out.hero.share)) continue;
     out.hero = { selector: sel(img), share, lazy: (img.getAttribute('loading') || '').toLowerCase() === 'lazy', high: prio === 'high', src: (img.currentSrc || img.getAttribute('src') || '').slice(0, 120) };
+  }
+  // 4c. Site navigation: is the current page marked, and do the links of the header navigation fit?
+  const here = (u) => u.origin + (u.pathname.replace(/\/+$/, '') || '/') + u.search;
+  const CUES = ['fontWeight', 'fontStyle', 'textDecorationLine', 'borderTopWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderRightWidth', 'borderBottomColor', 'backgroundColor', 'backgroundImage', 'boxShadow', 'outlineStyle'];
+  // The text color itself is left out, also where a border only follows it through currentColor.
+  const look = (el) => [el, el.parentElement].map((e) => {
+    const cs = getComputedStyle(e);
+    const own = CUES.map((k) => (k === 'borderBottomColor' ? (parseFloat(cs.borderBottomWidth) > 0 ? cs[k] : '') : cs[k]));
+    const pseudo = ['::before', '::after'].map((p) => { const ps = getComputedStyle(e, p); return ps.content === 'none' || ps.content === 'normal' ? '' : [ps.content, ps.width, ps.height, ps.backgroundColor, ps.opacity, ps.transform].join(); });
+    return [...own, ...pseudo].join('|');
+  }).join('||');
+  const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+  const sameRow = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2;
+  // The part of an element that is really on screen: cut by every ancestor that clips or scrolls.
+  const shownRect = (el) => {
+    const b = el.getBoundingClientRect();
+    const r = { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+      if (getComputedStyle(e).overflowX === 'visible') continue;
+      const c = e.getBoundingClientRect();
+      r.left = Math.max(r.left, c.left); r.right = Math.min(r.right, c.right); r.top = Math.max(r.top, c.top); r.bottom = Math.min(r.bottom, c.bottom);
+    }
+    return r;
+  };
+  const clipBox = (el, root) => {
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+      const o = getComputedStyle(e).overflowX;
+      if (o === 'hidden' || o === 'clip') return e;
+      if (o !== 'visible') return null; // a scrolling strip is reachable
+      if (e === root) return null;
+    }
+    return null;
+  };
+  for (const nav of document.querySelectorAll('nav, [role="navigation"]')) {
+    if (!exposed(nav)) continue;
+    const links = [...nav.querySelectorAll('a[href]')].filter((a) => a.closest('nav, [role="navigation"]') === nav && exposed(a) && visible(a));
+    if (links.length < 2) continue;
+    const n = { selector: sel(nav), missing: null, colorOnly: null, clipped: null, crossing: null, rows: 1 };
+    const isCurrent = (a) => { const v = a.getAttribute('aria-current'); return v !== null && v !== 'false' && v !== ''; };
+    const marked = links.find(isCurrent);
+    if (!marked && nav.closest('footer, [role="contentinfo"]')) {
+      // Footer link lists repeat the main navigation; a missing mark there is no finding.
+    } else if (!marked) {
+      // Logo, language switcher and jump links may point at this page without being the current item.
+      const hit = links.find((a) => {
+        if (!(a.innerText || '').trim() || a.hasAttribute('hreflang') || a.hash || /#/.test(a.getAttribute('href')) || /logo|brand/i.test(a.className)) return false;
+        try { return here(new URL(a.href)) === here(new URL(location.href)); } catch { return false; }
+      });
+      if (hit) n.missing = { selector: sel(hit), text: sample(hit.innerText) };
+    } else {
+      const peer = links.find((a) => a !== marked && !isCurrent(a) && !/logo|brand/i.test(a.className) && (a.innerText || '').trim());
+      if (peer && look(peer) === look(marked)) n.colorOnly = { selector: sel(marked), text: sample(marked.innerText) };
+    }
+    const header = nav.closest('header, [role="banner"]');
+    if (header && !header.closest('main, article')) {
+      const inside = (a) => { const c = clipBox(a, header); if (!c) return true; const r = a.getBoundingClientRect(), b = c.getBoundingClientRect(); return r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; };
+      const shown = links.filter(inside);
+      // No link inside its clipping box: a closed menu, nothing to judge.
+      if (shown.length) {
+        const cut = links.find((a) => !inside(a));
+        if (cut) n.clipped = { selector: sel(cut), text: sample(cut.innerText || '') };
+        const controls = [...header.querySelectorAll('a[href], button')].filter((c) => exposed(c) && visible(c));
+        for (const a of shown) {
+          const c = controls.find((x) => x !== a && !x.contains(a) && !a.contains(x) && overlap(shownRect(a), shownRect(x)));
+          if (c) { n.crossing = { selector: sel(a), text: sample(a.innerText || ''), other: sel(c) }; break; }
+        }
+        const rects = shown.map((a) => a.getBoundingClientRect());
+        if (rects.length > 2 && sameRow(rects[0], rects[1])) {
+          const rows = [];
+          for (const r of rects) if (!rows.some((x) => sameRow(x, r))) rows.push(r);
+          n.rows = rows.length;
+        }
+      }
+    }
+    out.navs.push(n);
   }
   const nameOf = (el) => {
     const lb = el.getAttribute('aria-labelledby');
@@ -801,6 +876,15 @@ async function checkWidth(cdp, url, width, args, outDir) {
     }
     if (p.highPriority > 2) add('image-priority', 'warn', 'img[fetchpriority=high]', `${p.highPriority} images with fetchpriority="high"; keep it to one or two, more cancels the effect`);
 
+    // 4c. Navigation
+    for (const n of p.navs) {
+      if (n.missing) add('nav-current', 'warn', n.missing.selector, `link to this page ("${n.missing.text}") has no aria-current="page"`);
+      if (n.colorOnly) add('nav-current', 'manual', n.colorOnly.selector, `current page "${n.colorOnly.text}" shows no measured difference to its neighbors except possibly color; check for an underline, bar, weight or shape (WCAG 1.4.1)`);
+      if (n.clipped) add('nav-fit', 'warn', n.clipped.selector, `navigation link "${n.clipped.text}" is cut off by its container; collapse the navigation earlier or shorten the labels`);
+      if (n.crossing) add('nav-fit', 'warn', n.crossing.selector, `navigation link "${n.crossing.text}" overlaps ${n.crossing.other}; collapse the navigation earlier or shorten the labels`);
+      if (n.rows > 1) add('nav-fit', 'manual', n.selector, `header navigation runs over ${n.rows} rows; fine if intended, otherwise collapse it earlier`);
+    }
+
     // 5. Target size
     for (const t of p.targets.slice(0, 40)) add('target-size', 'warn', t.selector, `${t.w} × ${t.h} px, below 24 × 24 (WCAG 2.5.8; check spacing exception)`);
     if (p.targets.length > 40) add('target-size', 'warn', '…', `${p.targets.length - 40} more small targets`);
@@ -946,7 +1030,7 @@ function cssEffectFindings(runs, patterns) {
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
-const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'image-alt', 'image-priority', 'accessible-name', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
+const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'image-alt', 'image-priority', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
 const countBy = (fs_) => ({ error: fs_.filter((f) => f.severity === 'error').length, warn: fs_.filter((f) => f.severity === 'warn').length, manual: fs_.filter((f) => f.severity === 'manual').length });
 const summaryLine = (c, n) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)`;
 function grouped(findings, widths) {
