@@ -60,7 +60,7 @@ Plugins update themselves; skills.sh copies editable files that you update by ha
 | Antigravity CLI (Google, successor of Gemini CLI) | `git clone https://github.com/tobiashaas/website-builder-toolkit` then `agy plugin install ./website-builder-toolkit` | `git pull`, then install again |
 | Any other agent with Agent Skills support (Cursor, Copilot, …) | `npx skills@latest add tobiashaas/website-builder-toolkit` | manual: `npx skills update` |
 
-Tested on 09.11.2026: Claude Code, Codex, Grok Build and Antigravity CLI install all 13 skills. skills.sh is not tested yet; the flat `skills/<name>/SKILL.md` layout follows the Agent Skills standard it reads.
+Tested on 09.11.2026 with version 0.1: Claude Code, Codex, Grok Build and Antigravity CLI install all skills (13 then, 16 today). Claude Code loads all 16; the other three were not tested again. skills.sh is not tested yet; the flat `skills/<name>/SKILL.md` layout follows the Agent Skills standard it reads.
 
 Agents without skill support: clone the repo next to your project and add one line to the project's `AGENTS.md`: `For website design and copy work, follow website-builder-toolkit/AGENTS.md.`
 
