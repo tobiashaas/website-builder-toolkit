@@ -23,6 +23,7 @@ const THRESHOLDS = {
   rounded: 5,       // tailwind/rounded-overuse: rounded-2xl/3xl uses per file before reporting
   glowBlurPx: 20,   // design/glow-shadow: minimum blur radius in px
   scaleMax: 1.02,   // design/hover-scale: largest acceptable hover scale
+  scrollReveal: 3,  // design/scroll-reveal: elements animated in on scroll per file before reporting
   trackingEm: 0.05, // design/uppercase-tracking: letter-spacing (em) that counts as wide
 };
 
@@ -109,6 +110,15 @@ const RULES = [
         return null; } },
       { scope: 'class', re: /(?<![\w-])(?:group-)?hover:(?:[\w-]+:)*scale-(?:10[3-9]|1[1-9]\d|[2-9]\d\d|\[1\.(?:0[3-9]|[1-9])\d*\])(?![\w-])/ },
     ] },
+  { id: 'design/scroll-reveal', severity: 'warn',
+    message: 'Content that fades or slides in on scroll, several times on one page.',
+    fix: 'Show content at once; keep one entrance at most. When removing the animation, remove its start state (opacity: 0, the hiding class) too, or the content stays invisible.',
+    detect: [{ scope: 'file', check: (f, env) => {
+      const hits = [];
+      for (const m of f.raw.matchAll(/\sdata-(?:aos|sal|scroll-reveal|sr)\s*=|\swhileInView\s*=|\sdata-(?:w-id|settings)=["'][^"']*(?:_animation|animation)[^"']*["']/g)) hits.push(m.index + 1);
+      for (const s of f.classSegs) for (const m of s.text.matchAll(/(?<![\w-])(?:wow|elementor-invisible|animate-on-scroll|reveal-on-scroll|scroll-reveal|aos-init)(?![\w-])/g)) hits.push(s.start + m.index);
+      hits.sort((a, b) => a - b);
+      return hits.length >= env.t.scrollReveal ? [{ index: hits[0], message: `${hits.length} elements animate in on scroll in this file.` }] : null; } }] },
   { id: 'design/infinite-animation', severity: 'warn',
     message: 'Infinite or attention-seeking animation on a non-loading element.',
     fix: 'Animate once on a state change, or only on loading indicators; respect prefers-reduced-motion.',
@@ -218,6 +228,29 @@ const RULES = [
         const r = v === null ? null : clampRange(v);
         return r && r.max / r.min > 2.5
           ? { index: d.valueIndex, message: `Fluid font size: maximum is ${(r.max / r.min).toFixed(1)} times the minimum (limit 2.5).` } : null; } },
+    ] },
+  { id: 'css/viewport-height', severity: 'info',
+    message: 'Height set with 100vh, which is taller than the visible area on phones.',
+    fix: 'min-height: 100svh for a hero or first screen (100dvh for an app shell). Keep the 100vh line above it only as a fallback for old browsers.',
+    detect: [
+      { scope: 'decl', check: (d, b) => {
+        if (!/^(?:min-)?(?:height|block-size)$/.test(d.prop) || !/(?<![\w.])100vh\b/i.test(d.value)) return null;
+        if (b.chain.split(',').every((s) => /^(?:html|body|:root)$/i.test(s.trim()))) return null; // a page that fills the window, not a first screen
+        return b.decls.some((x) => x.prop === d.prop && x.index > d.index && /\d[sd]vh\b/i.test(x.value)) ? null : d.valueIndex; } },
+      { scope: 'class', re: /(?<![\w-])(?:[\w-]+:)*(?:min-)?h-screen(?![\w-])/, unless: (m, s) => /(?<![\w-])(?:[\w-]+:)*(?:min-)?h-[sd]vh(?![\w-])/.test(s) },
+    ] },
+  { id: 'css/hover-move-ungated', severity: 'info',
+    message: 'Element moves or grows on :hover, also on touch screens, where the hover state stays after a tap.',
+    fix: 'Put the rule inside @media (hover: hover) and (pointer: fine) { … }, and give touch a pressed state with :active.',
+    detect: [
+      { scope: 'css', check: (f) => {
+        const hits = [];
+        for (const b of f.blocks) {
+          if (!/:hover/.test(b.chain) || b.ancestors.some((a) => /^@media\b[^{]*\((?:any-)?hover\s*:\s*hover\)/i.test(a))) continue;
+          const d = b.decls.find((x) => (/^(?:transform|translate|scale|rotate)$/.test(x.prop) && !/^(?:none|0|1)$/.test(x.value)));
+          if (d) hits.push(d.index);
+        }
+        return hits.length ? [{ index: hits[0], message: `${hits.length} :hover rule(s) move or grow an element, also on touch screens, where the hover state stays after a tap.` }] : null; } },
     ] },
   { id: 'css/contrast-color-fallback', severity: 'warn',
     message: 'contrast-color() without a working fallback color.',

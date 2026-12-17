@@ -39,6 +39,7 @@ Walk every group. Note each sign with where it lives (file and line, or screen r
 - Rows in one list with different heights or gaps → one height, one gap
 - Groups that sit closer to their neighbours than to their own items → smaller gaps inside groups, larger between them
 - Uneven padding in sibling cards → one padding
+- Every section fades or slides in on scroll **(lint, render)** → content visible at once, one entrance at most
 - A large gap above a section and a cramped one below → balanced rhythm
 
 ## Copy

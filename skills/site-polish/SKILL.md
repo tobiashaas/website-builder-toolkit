@@ -37,6 +37,23 @@ When stuck: remove something; look at one element at three times the size; compa
 
 Map every state and design the unhappy ones: empty, loading, error, success, offline, very long content, very short content, no image. The end of a flow is what people remember; success should be more than a label swap.
 
+### Worst-case content
+
+Demo content is chosen, mostly unnoticed, so that the design looks good. Before a template that is filled from data counts as finished, render it once with each of these, through the same source as the real content (the CMS entry, the loop, the fixture), never by editing the markup:
+
+| Value | Example | What tends to break |
+| --- | --- | --- |
+| Long name | Aleksandra Wiśniewska-Kowalczyk | wraps, pushes the button out of the row |
+| One long word | Datenschutzerklärung, Benachrichtigungseinstellungen | sticks out of a card or button; fix: `overflow-wrap: anywhere`, `min-width: 0` on flex and grid children |
+| Long address | bartholomew.fitzgerald@northwind-holdings.example.com | no place to break |
+| Very short | Jo, a one-word title | columns look empty, tiny click target |
+| Missing optional field | no role, no image, no price | an orphaned dash, a collapsed row, a broken image icon |
+| None, one, very many | 0, 1 and 200 entries | no empty state, "1 entries", a grid with a single lonely card |
+| One far larger than the rest | a 2,000-character text among short ones | rows stretched to the tallest item |
+| Odd image | 4000 × 200 px, 200 × 4000 px, a transparent logo | distortion; fix: `object-fit: cover` and a fixed `aspect-ratio` |
+
+For every long text decide: wrap (names and titles the reader needs in full), cut at the end with a way to read the rest (secondary text), or clamp to a number of lines (previews in cards). Never cut numbers, prices or dates. `render-check --long-content` tests the long word on the rendered page; the other rows need the real data source.
+
 Skeletons reserve the size of the expected content without clipping it, so nothing jumps when it arrives. A shimmer runs only under `prefers-reduced-motion: no-preference` and ends with the loading. The placeholders are `aria-hidden="true"` and `inert`; one `role="status"` element per loading area, outside them and in the page from the start, says once that it is loading.
 
 ## Details people feel (check these first)
@@ -46,7 +63,7 @@ Skeletons reserve the size of the expected content without clipping it, so nothi
 | Forms | 16 px inputs, real labels, `autocomplete`, Enter submits, errors keep the input |
 | Hit area | ≥ 44 × 44 px on touch, ≥ 40 × 40 px on desktop, no overlaps |
 | Contrast | text ≥ 4.5:1, large text and icons ≥ 3:1, on the real background |
-| Layout shift | fixed dimensions or `aspect-ratio` for images and late content; `font-size-adjust` with the web font's aspect value (not `from-font`) so the fallback font comes close to the web font |
+| Layout shift | measured on a slow load with `render-check --layout-shift`, not judged on a fast machine; fixed dimensions or `aspect-ratio` for images and late content, reserved space for banners and embeds; `font-size-adjust` with the web font's aspect value (not `from-font`) so the fallback font comes close to the web font |
 | First image | the largest image of the first viewport has `fetchpriority="high"` and no `loading="lazy"`; at most two high-priority images per page |
 | Numbers | `font-variant-numeric: tabular-nums` where they change or align |
 | Weight on hover | never change `font-weight` on hover or selection; use color |
@@ -57,6 +74,7 @@ Skeletons reserve the size of the expected content without clipping it, so nothi
 | Stacking | a fixed z-index scale; no `9999` |
 | Decoration | `pointer-events: none` so it can't steal clicks |
 | First paint | resolve state before render; no default-then-correct flash |
+| Phone | first screen with `min-height: 100svh`, not `100vh` (the browser bar cuts it off); hover styles that move or grow something inside `@media (hover: hover) and (pointer: fine)`, press feedback with `:active`; never `user-scalable=no` |
 
 ## Report
 

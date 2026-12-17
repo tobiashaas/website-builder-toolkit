@@ -127,5 +127,6 @@ Patterns `slop-lint` (in the `site-audit` skill) could flag in HTML, CSS and Tai
 - `fonts.googleapis.com` and `fonts.gstatic.com` (implemented: `perf/google-fonts`); other CDN font and script URLs
 - `<img` without `alt`, `width`/`height`; `<div onclick` instead of `<button>`
 - `<img` with `loading="lazy"` and `fetchpriority="high"` (implemented: `perf/lazy-high-priority`)
+- `100vh` and `h-screen` for a first screen (implemented: `css/viewport-height`); `:hover` rules that move an element outside `@media (hover: hover)` (implemented: `css/hover-move-ungated`); `data-aos`, `whileInView`, `wow` three times or more (implemented: `design/scroll-reveal`)
 - `clamp()` font sizes with a maximum above 2.5 times the minimum (implemented: `css/fluid-type-range`)
 - `Lorem ipsum`, `Feature one`, `John Doe`, `Acme` placeholder content

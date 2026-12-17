@@ -89,14 +89,14 @@ Looked up in the current folder, or passed with `--config`. All keys are optiona
   "lang": "de",
   "failOn": "warn",
   "markdownCode": false,
-  "thresholds": { "pxDistinct": 12, "important": 3, "rounded": 5, "glowBlurPx": 20, "scaleMax": 1.02, "trackingEm": 0.05 }
+  "thresholds": { "pxDistinct": 12, "important": 3, "rounded": 5, "glowBlurPx": 20, "scaleMax": 1.02, "scrollReveal": 3, "trackingEm": 0.05 }
 }
 ```
 
 - `rules`: per-rule severity override: `off`, `info`, `warn`, `error`.
 - `ignore`: globs relative to the current folder (`*`, `**`, `?`).
 - `brand`, `direction`: resolved relative to the config file.
-- `thresholds`: `pxDistinct` (distinct px values before `css/px-sprawl`), `important` (`!important` count before `css/important-overuse`), `rounded` (`rounded-2xl/3xl` uses before `tailwind/rounded-overuse`), `glowBlurPx` (minimum blur for `design/glow-shadow`), `scaleMax` (largest accepted hover scale), `trackingEm` (letter-spacing that counts as wide for uppercase).
+- `thresholds`: `pxDistinct` (distinct px values before `css/px-sprawl`), `important` (`!important` count before `css/important-overuse`), `rounded` (`rounded-2xl/3xl` uses before `tailwind/rounded-overuse`), `glowBlurPx` (minimum blur for `design/glow-shadow`), `scaleMax` (largest accepted hover scale), `scrollReveal` (elements animated in on scroll before `design/scroll-reveal`), `trackingEm` (letter-spacing that counts as wide for uppercase).
 
 ## Brand profile front matter
 
@@ -179,6 +179,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `design/ai-gradient` | warn | core | Purple/violet to blue/pink gradient, the default generated-UI look. | Use a flat surface or a gradient within one palette family; derive color from the brand profile. |
 | `design/glow-shadow` | warn | core | Colored glow shadow (saturated color with a large blur). | Use a neutral, low-alpha shadow for depth, or a border; never a neon glow. |
 | `design/hover-scale` | warn | core | Hover scale above 1.02 (cards and buttons that grow on hover). | Signal hover with a color, border or surface step. Do not grow or lift the element. |
+| `design/scroll-reveal` | warn | core | Content that fades or slides in on scroll, several times on one page. | Show content at once; keep one entrance at most. When removing the animation, remove its start state (opacity: 0, the hiding class) too, or the content stays invisible. |
 | `design/infinite-animation` | warn | core | Infinite or attention-seeking animation on a non-loading element. | Animate once on a state change, or only on loading indicators; respect prefers-reduced-motion. |
 | `design/heavy-weight` | warn | core | Font weight 800/900 (extrabold/black). | Use the weights defined in the brand profile; hierarchy usually needs size and spacing, not 900. |
 | `design/uppercase-tracking` | warn | core | Uppercase text with wide letter-spacing (the generated "eyebrow" label). | Use sentence case; if a label must be uppercase, keep tracking small and use it once per view. |
@@ -190,6 +191,8 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `css/px-sprawl` | info | core | Many distinct one-off pixel values in one file. | Map sizes to a spacing/type scale (tokens or rem steps) instead of hand-picked pixels. |
 | `css/arbitrary-px` | info | core | Arbitrary pixel value in a utility class (e.g. p-[13px]). | Use the spacing/type scale; add a token if the value is a real, repeated need. |
 | `css/fluid-type-range` | warn | core | Fluid font size whose maximum is more than 2.5 times its minimum. | Keep clamp() max at or below 2.5 × min (rem), so browser zoom can still reach 200 % text size (WCAG 1.4.4). |
+| `css/viewport-height` | info | core | Height set with 100vh, which is taller than the visible area on phones. | min-height: 100svh for a hero or first screen (100dvh for an app shell). Keep the 100vh line above it only as a fallback for old browsers. |
+| `css/hover-move-ungated` | info | core | Element moves or grows on :hover, also on touch screens, where the hover state stays after a tap. | Put the rule inside @media (hover: hover) and (pointer: fine) { … }, and give touch a pressed state with :active. |
 | `css/contrast-color-fallback` | warn | core | contrast-color() without a working fallback color. | Set a static color first and put the contrast-color() line inside @supports (color: contrast-color(red)) { … }. With var() inside, an earlier color line in the same rule is not used as fallback. |
 | `perf/lazy-high-priority` | error | core | Image with both loading="lazy" and fetchpriority="high". | The largest image of the first viewport gets fetchpriority="high" and no lazy loading; images further down get loading="lazy" and no fetchpriority. |
 | `perf/google-fonts` | warn | core | Fonts loaded from Google servers (fonts.googleapis.com, fonts.gstatic.com). | Host the font files on the site itself (woff2, @font-face). That saves the connections to two other servers before text can render, and the font can be preloaded. |

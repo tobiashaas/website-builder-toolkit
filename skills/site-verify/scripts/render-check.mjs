@@ -9,7 +9,7 @@
 //
 //   node scripts/render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
 //        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
-//        [--wait 3000] [--chrome <path>] [--css-effect] [--css-only <pattern>] [--direction <file>]
+//        [--wait 3000] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +23,11 @@ const START_TIMEOUT = 30000;
 const LOAD_TIMEOUT = 45000;
 const CONTRAST_CAP = 300;
 const SHOT_MAX_HEIGHT = 16000;
+const REVEAL_MIN = 3; // elements that fade in on scroll before it is a finding
+const LONG_CAP = 300; // texts tested per width with --long-content
+const LONG_BUDGET = 10000; // ms per width
+const LONG_LIST = 12; // findings listed per width
+const SLOW_4G = { offline: false, latency: 562.5, downloadThroughput: 188744, uploadThroughput: 86400 }; // the DevTools preset
 const CSS_EFFECT_CAP = 4000; // declarations tested per width
 const CSS_EFFECT_LIST = 80; // findings listed before the rest is summed up
 const CSS_EFFECT_SAMPLE = 300; // matched elements compared per rule; more are sampled evenly
@@ -70,13 +75,13 @@ function usage(msg) {
   if (msg) process.stderr.write(`render-check: ${msg}\n`);
   process.stderr.write(`usage: node render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
-       [--wait <ms>] [--chrome <path>] [--css-effect] [--css-only <pattern>] [--direction <file>]
+       [--wait <ms>] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 `);
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, level: 'aa', wait: 3000, chrome: null, url: null, cssEffect: null, direction: null };
+  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, level: 'aa', wait: 3000, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) usage(`${t} needs a value`); return v; };
@@ -91,6 +96,8 @@ function parseArgs(argv) {
     else if (t === '--wait') { a.wait = Number(val()); if (!Number.isFinite(a.wait) || a.wait < 0) usage('--wait takes milliseconds'); }
     else if (t === '--chrome') a.chrome = val();
     else if (t === '--direction') a.direction = val();
+    else if (t === '--layout-shift') a.layoutShift = true;
+    else if (t === '--long-content') a.longContent = true;
     else if (t === '--css-effect') a.cssEffect = a.cssEffect || [];
     else if (t === '--css-only') a.cssEffect = val().split(',').map((x) => x.trim()).filter(Boolean);
     else if (t === '-h' || t === '--help') usage();
@@ -738,6 +745,201 @@ function cssEffectProbe(opts) {
 }
 
 // ---------------------------------------------------------------------------
+// Scrolls through once so lazy content loads, and notes content that is transparent until it is scrolled to.
+// ---------------------------------------------------------------------------
+async function scrollThrough() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const go = (top) => window.scrollTo({ left: 0, top, behavior: 'instant' });
+  const op = (e) => parseFloat(getComputedStyle(e).opacity);
+  const name = (e) => {
+    const one = (x) => x.tagName.toLowerCase() + (x.id ? '#' + CSS.escape(x.id) : [...x.classList].slice(0, 3).map((c) => '.' + CSS.escape(c)).join(''));
+    return (e.parentElement && e.parentElement !== document.body ? one(e.parentElement) + ' > ' : '') + one(e);
+  };
+  const waiting = new Set();
+  for (const e of document.body.querySelectorAll('*')) {
+    if (op(e) > 0.01 || e.closest('nav, dialog, [role="dialog"], [aria-hidden="true"], [inert], [hidden], svg')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 60 || r.height < 16 || r.top + scrollY < innerHeight || !(e.innerText?.trim() || e.matches('img') || e.querySelector('img'))) continue;
+    if ([...waiting].some((p) => p.contains(e))) continue;
+    let fixed = false;
+    for (let p = e; p && !fixed; p = p.parentElement) fixed = getComputedStyle(p).position === 'fixed' || getComputedStyle(p).visibility === 'hidden';
+    if (!fixed) waiting.add(e);
+  }
+  const revealed = [];
+  const look = () => { for (const e of waiting) if (op(e) > 0.01) { revealed.push(name(e)); waiting.delete(e); } };
+  const h = innerHeight;
+  for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 40; y += h, i++) { go(y); await wait(80); look(); }
+  if (waiting.size) { await wait(800); look(); }
+  go(0);
+  const open = [...document.images].filter((i) => !i.complete && i.getClientRects().length);
+  await Promise.race([Promise.all(open.map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }))), wait(3000)]);
+  await wait(400);
+  // Overlays and stacked slides are transparent on purpose: only elements in the normal flow count as stuck.
+  const stuck = [...waiting].filter((e) => /^(?:static|relative)$/.test(getComputedStyle(e).position) && (e.innerText || '').trim().length >= 20).map(name);
+  return { revealed, stuck };
+}
+
+// ---------------------------------------------------------------------------
+// Long content (--long-content): adds one long, realistic word to every text in turn and looks whether it still fits.
+// Runs in the page and puts every text back.
+// ---------------------------------------------------------------------------
+function longContentProbe(opts) {
+  const docEl = document.documentElement;
+  const t0 = performance.now();
+  const de = /^de\b/i.test(docEl.lang);
+  const WORD = de ? 'Datenschutzerklärung' : 'internationalization';
+  const MAIL = 'customerservice@example.com';
+  const name = (e) => {
+    const one = (x) => x.tagName.toLowerCase() + (x.id ? '#' + CSS.escape(x.id) : [...x.classList].slice(0, 3).map((c) => '.' + CSS.escape(c)).join(''));
+    const parts = [];
+    for (let x = e, i = 0; x && x !== document.body && i < 3; x = x.parentElement, i++) parts.unshift(one(x));
+    return parts.join(' > ') || 'body';
+  };
+  const boxed = (cs) => (cs.backgroundColor !== 'transparent' && !/, 0\)$/.test(cs.backgroundColor)) || cs.backgroundImage !== 'none' || (parseFloat(cs.borderRightWidth) > 0 && parseFloat(cs.borderLeftWidth) > 0);
+  // Sliders, tickers and scroll areas cut their content on purpose: a box that already holds more than it shows, or moves.
+  const moving = (el) => { for (let a = el; a && a !== document.body; a = a.parentElement) { const cs = getComputedStyle(a); if (/auto|scroll/.test(cs.overflowX) || cs.animationName !== 'none' || cs.scrollSnapType !== 'none' || (/hidden|clip/.test(cs.overflowX) && a.scrollWidth > a.clientWidth + 1)) return true; } return false; };
+  const problem = (el, node, sw) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (!r.width) return null;
+    const out = (b) => r.right > b.right + 1.5 || r.left < b.left - 1.5;
+    let first = true;
+    for (let a = el; a && a !== document.body && a !== docEl; a = a.parentElement) {
+      const cs = getComputedStyle(a), b = a.getBoundingClientRect();
+      if (cs.display === 'inline') continue;
+      if (/auto|scroll/.test(cs.overflowX)) return null;
+      const below = r.bottom > b.bottom + 4;
+      if (/hidden|clip/.test(cs.overflowX) && (out(b) || below)) return cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none' ? null : `is cut off by ${name(a)}`;
+      if (first && boxed(cs)) { if (out(b) || below) return `sticks out of ${a === el ? 'its box' : name(a)}`; first = false; }
+    }
+    if (docEl.scrollWidth > sw + 1) return `makes the page ${docEl.scrollWidth - docEl.clientWidth} px wider than the viewport`;
+    return r.right > docEl.clientWidth + 1.5 ? 'runs out of the viewport' : null;
+  };
+  const hits = [], seen = new Set();
+  let tested = 0, stopped = false;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const el = node.parentElement;
+    if (!/\p{L}{2}/u.test(node.nodeValue) || !el || el.closest('script, style, noscript, template, svg, option, textarea, pre, code, [aria-hidden="true"], [inert]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const key = `${name(el)}|${Math.round(r.width)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (tested >= opts.cap || performance.now() - t0 > opts.budget) { stopped = true; break; }
+    tested++;
+    const sw = docEl.scrollWidth;
+    if (moving(el) || problem(el, node, sw)) continue; // already broken without our word: reflow and nav-fit report that
+    const old = node.nodeValue;
+    const word = el.closest('h1, h2, h3, h4, h5, h6, a, button, label, summary, th, nav') ? WORD : MAIL;
+    node.nodeValue = `${old.trimEnd()} ${word}`;
+    const p = problem(el, node, sw);
+    node.nodeValue = old;
+    if (p && !hits.some((h) => h.selector === name(el))) hits.push({ selector: name(el), text: old.replace(/\s+/g, ' ').trim().slice(0, 40), word, problem: p });
+  }
+  return { hits, tested, stopped };
+}
+
+// ---------------------------------------------------------------------------
+// Layout shift (--layout-shift): a fresh load without cache on slow 4G, then one scroll through the page.
+// The recorder runs before any script of the page.
+// ---------------------------------------------------------------------------
+function shiftRecorder() {
+  if (window.top !== window) return;
+  const S = (window.__rcShift = { shifts: [], fonts: [] });
+  const name = (n) => {
+    const e = n && n.nodeType === 3 ? n.parentElement : n;
+    if (!e || !e.tagName) return null;
+    const one = (x) => x.tagName.toLowerCase() + (x.id ? '#' + CSS.escape(x.id) : [...x.classList].slice(0, 3).map((c) => '.' + CSS.escape(c)).join(''));
+    return (e.parentElement && e.parentElement.tagName !== 'BODY' && e.tagName !== 'BODY' && e.tagName !== 'HTML' ? one(e.parentElement) + ' > ' : '') + one(e);
+  };
+  S.name = name;
+  let added = [];
+  new MutationObserver((list) => {
+    if (document.readyState === 'loading') return; // still parsing: everything is "added" then
+    for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) added.push({ n, t: performance.now() });
+    if (added.length > 400) added = added.slice(-400);
+  }).observe(document, { childList: true, subtree: true });
+  document.fonts.addEventListener('loadingdone', (e) => { for (const f of e.fontfaces) S.fonts.push({ t: performance.now(), family: f.family.replace(/["']/g, '') }); });
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      if (e.hadRecentInput) continue;
+      const nodes = e.sources.filter((x) => x.node).map((x) => {
+        const el = x.node.nodeType === 3 ? x.node.parentElement : x.node;
+        return { name: name(x.node), dx: Math.round(x.currentRect.x - x.previousRect.x), dy: Math.round(x.currentRect.y - x.previousRect.y), area: x.currentRect.width * x.currentRect.height, control: !!el && (el.matches('a, button, input, select, textarea') || !!el.closest('a, button') || !!el.querySelector('a, button')) };
+      });
+      if (!nodes.length) continue;
+      const dy = Math.max(...nodes.map((x) => Math.abs(x.dy)));
+      // Likely cause: something of about that height that had no reserved space or was inserted just now.
+      const img = dy > 4 && [...document.querySelectorAll('img, iframe, video')].find((i) => !(i.hasAttribute('width') && i.hasAttribute('height')) && getComputedStyle(i).aspectRatio === 'auto' && Math.abs(i.getBoundingClientRect().height - dy) <= 8);
+      const ins = dy > 4 && added.find((x) => x.n.isConnected && e.startTime - x.t < 1000 && Math.abs(x.n.getBoundingClientRect().height - dy) <= 24);
+      S.shifts.push({ t: e.startTime, value: e.value, nodes, img: img ? name(img) : null, inserted: ins ? name(ins.n) : null });
+    }
+  }).observe({ type: 'layout-shift', buffered: true });
+}
+
+async function checkLayoutShift(cdp, url, width) {
+  const findings = [];
+  const add = (severity, selector, detail) => findings.push({ width, check: 'layout-shift', severity, selector, detail });
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const s = (m, p) => cdp.send(m, p, sessionId);
+  let loaded = false;
+  const onEvent = (m) => {
+    if (m.sessionId !== sessionId) return;
+    if (m.method === 'Page.loadEventFired') loaded = true;
+    if (m.method === 'Page.javascriptDialogOpening') s('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+  };
+  cdp.on(onEvent);
+  try {
+    await Promise.all(['Page.enable', 'Runtime.enable', 'Network.enable'].map((m) => s(m)));
+    const mobile = width < 768;
+    await s('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile });
+    if (mobile) { await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await s('Emulation.setCPUThrottlingRate', { rate: 4 }); }
+    await s('Network.setCacheDisabled', { cacheDisabled: true });
+    await s('Network.emulateNetworkConditions', SLOW_4G);
+    await s('Page.addScriptToEvaluateOnNewDocument', { source: `(${shiftRecorder})()` });
+    const nav = await s('Page.navigate', { url });
+    if (nav.errorText) { add('manual', 'html', `slow load failed: ${nav.errorText}`); return findings; }
+    const t0 = Date.now();
+    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT * 2) await sleep(100);
+    await sleep(3000); // late banners and fonts
+    const r = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => { const S = window.__rcShift; if (!S) return null; for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 30; y += innerHeight * 0.8, i++) { scrollTo({ left: 0, top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 400)); } await new Promise((r) => setTimeout(r, 2000)); return { shifts: S.shifts, fonts: S.fonts }; })()` });
+    const data = r.result?.value;
+    if (!data) { add('manual', 'html', 'layout shift could not be recorded on this page'); return findings; }
+    // Cumulative Layout Shift as Chrome defines it: the largest window of shifts less than 1 s apart, at most 5 s long.
+    let cls = 0, win = 0, start = -Infinity, last = -Infinity;
+    for (const x of data.shifts) {
+      if (x.t - last >= 1000 || x.t - start >= 5000) { win = 0; start = x.t; }
+      win += x.value; last = x.t; cls = Math.max(cls, win);
+    }
+    const movers = new Map();
+    for (const x of data.shifts) {
+      const big = x.nodes.reduce((a, b) => (b.area > a.area ? b : a));
+      const font = data.fonts.find((f) => x.t - f.t > -50 && x.t - f.t < 300);
+      const cause = x.img ? `${x.img} has no reserved size (width and height, or aspect-ratio)` : x.inserted ? `${x.inserted} was inserted without reserved space` : font ? `the web font "${font.family}" replaced the fallback` : null;
+      const g = movers.get(big.name) || { value: 0, n: 0, t: x.t, big, cause: null, control: false };
+      g.value += x.value; g.n++; g.cause = g.cause || cause; g.control = g.control || x.nodes.some((y) => y.control);
+      if (Math.hypot(big.dx, big.dy) > Math.hypot(g.big.dx, g.big.dy)) g.big = big;
+      movers.set(big.name, g);
+    }
+    const listed = [...movers].filter(([, g]) => g.value >= 0.01).sort((a, b) => b[1].value - a[1].value);
+    if (cls > 0.1) add(cls > 0.25 ? 'error' : 'warn', 'html', `layout shift ${cls.toFixed(2)} on a slow load (good is 0.1 or less, above 0.25 is poor)`);
+    for (const [name, g] of listed.slice(0, 10)) {
+      const move = [g.big.dy && `${Math.abs(g.big.dy)} px ${g.big.dy > 0 ? 'down' : 'up'}`, g.big.dx && `${Math.abs(g.big.dx)} px sideways`].filter(Boolean).join(' and ') || 'in size';
+      add('warn', name, `moves ${move} after ${(g.t / 1000).toFixed(1)} s of a slow load (${g.value.toFixed(3)}${g.n > 1 ? ` in ${g.n} shifts` : ''})${g.control ? ', with links or buttons' : ''}; ${g.cause ? `likely cause: ${g.cause}` : 'look for what changed its height above it'}`);
+    }
+    return findings;
+  } finally {
+    cdp.off(onEvent);
+    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
 // One width
 // ---------------------------------------------------------------------------
 async function checkWidth(cdp, url, width, args, outDir) {
@@ -800,7 +1002,8 @@ async function checkWidth(cdp, url, width, args, outDir) {
     if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}; what was measured is the error page`);
     await sleep(args.wait);
     // Scroll through once so lazy content loads, then back to the top.
-    await s('Runtime.evaluate', { awaitPromise: true, expression: `(async () => { const h = innerHeight; for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 40; y += h, i++) { scrollTo({ left: 0, top: y, behavior: 'instant' }); await new Promise(r => setTimeout(r, 80)); } scrollTo({ left: 0, top: 0, behavior: 'instant' }); const open = [...document.images].filter((i) => !i.complete && i.getClientRects().length); await Promise.race([Promise.all(open.map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }))), new Promise((r) => setTimeout(r, 3000))]); await new Promise(r => setTimeout(r, 400)); })()` });
+    const scroll = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${scrollThrough})()` });
+    const reveal = scroll.result?.value || { revealed: [], stuck: [] };
 
     const ev = await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ cap: CONTRAST_CAP, style: !!args.style })})`, returnByValue: true });
     if (ev.exceptionDetails) throw new Error(`page probe failed: ${ev.exceptionDetails.exception?.description || ev.exceptionDetails.text}`);
@@ -893,6 +1096,10 @@ async function checkWidth(cdp, url, width, args, outDir) {
       else add('animation', 'warn', a.selector, `infinite animation "${a.name}" (${a.props.join(', ')}); give it a pause control or stop it under prefers-reduced-motion`);
     }
 
+    // 3b. Content that waits for the scroll position
+    if (reveal.revealed.length >= REVEAL_MIN) add('scroll-reveal', 'warn', reveal.revealed[0], `${reveal.revealed.length} elements stay invisible until they are scrolled into view; show content at once and keep one entrance at most`);
+    for (const x of reveal.stuck.slice(0, 10)) add('scroll-reveal', 'manual', x, 'holds text, but is still transparent after the page was scrolled through; check that it is not a leftover start state of a removed animation');
+
     // 4. Alt and names
     for (const i of p.images) add('image-alt', 'error', i.selector, `img without alt attribute (${i.src || 'no src'}); alt="" if decorative`);
     for (const n of p.names) add('accessible-name', 'error', n.selector, `${n.tag}${n.href ? ` href="${n.href}"` : ''} has no accessible name (text, aria-label, aria-labelledby, title or img alt)`);
@@ -946,6 +1153,17 @@ async function checkWidth(cdp, url, width, args, outDir) {
       const size = m.cssContentSize || m.contentSize;
       const shot = await s('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.max(width, Math.ceil(size.width)), height: Math.min(SHOT_MAX_HEIGHT, Math.ceil(size.height)), scale: 1 } });
       fs.writeFileSync(path.join(outDir, `${width}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    // 8b. Long content (opt-in), after the screenshot because it changes texts for a moment.
+    if (args.longContent) {
+      const lc = await s('Runtime.evaluate', { expression: `(${longContentProbe})(${JSON.stringify({ cap: LONG_CAP, budget: LONG_BUDGET })})`, returnByValue: true });
+      if (lc.exceptionDetails) add('long-content', 'manual', 'page', `long content not checked: ${String(lc.exceptionDetails.exception?.description || lc.exceptionDetails.text).split('\n')[0]}`);
+      else {
+        const hits = lc.result.value.hits;
+        if (hits.length > LONG_LIST) add('long-content', 'warn', '…', `${hits.length - LONG_LIST} more texts with the same kind of problem`);
+        for (const x of hits.slice(0, LONG_LIST)) add('long-content', 'warn', x.selector, `with "${x.word}" added, "${x.text}" ${x.problem}; let it wrap (overflow-wrap: anywhere, min-width: 0 on flex and grid children, no fixed height)`);
+        if (lc.result.value.stopped) add('long-content', 'manual', 'page', `stopped after ${lc.result.value.tested} texts; the rest of the page was not tested`);
+      }
     }
     // 9. CSS effect (opt-in), after the screenshot because it touches the stylesheets. Collected per width, combined in main.
     if (args.cssEffect) {
@@ -1065,7 +1283,7 @@ function cssEffectFindings(runs, patterns) {
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
-const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'image-alt', 'image-priority', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
+const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'image-alt', 'image-priority', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
 const countBy = (fs_) => ({ error: fs_.filter((f) => f.severity === 'error').length, warn: fs_.filter((f) => f.severity === 'warn').length, manual: fs_.filter((f) => f.severity === 'manual').length });
 const summaryLine = (c, n) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)`;
 function grouped(findings, widths) {
@@ -1155,12 +1373,17 @@ async function main() {
   try {
     cdp = await connect(chrome.info.webSocketDebuggerUrl);
     const seen = new Map();
+    // Layout shift: one slow load at the tested widths closest to a phone and to a desktop.
+    const near = (x) => args.widths.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+    const shiftWidths = args.layoutShift ? [near(390), near(1440)] : [];
     for (const w of args.widths) {
       const fw = await checkWidth(cdp, args.url, w, args, outDir);
+      const blocked = fw.length === 1 && fw[0].check === 'load' && fw[0].severity === 'error';
+      if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w));
       for (const f of fw) {
         // The same finding at several widths is reported once, at the first width, with alsoAt.
         // Sizes change with fluid type, so they don't make it a new finding.
-        const same = f.check === 'target-size' ? '' : f.check === 'contrast' ? f.detail.replace(/\b\d+(?:\.\d+)?px\b/g, 'px') : f.detail;
+        const same = /^(?:target-size|layout-shift)$/.test(f.check) || (f.check === 'scroll-reveal' && f.severity === 'warn') ? '' : f.check === 'contrast' ? f.detail.replace(/\b\d+(?:\.\d+)?px\b/g, 'px') : f.detail;
         const key = `${f.check}|${f.severity}|${f.selector}|${same}`;
         const first = seen.get(key);
         if (first) { if (first.width !== w && !first.alsoAt.includes(w)) first.alsoAt.push(w); continue; }

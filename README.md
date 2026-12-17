@@ -34,12 +34,12 @@ The wizard looks at your project, asks one question at a time with a recommendat
 | `site-structure` | Inventory crawl, page types by intent, pillars and clusters, navigation, content model, redirects for relaunches |
 | `site-seo` | Search data before copy, titles and descriptions, structured data that matches the page, local SEO, indexing, AI search; ships `seo-check.mjs` |
 | `site-direction` | Direction, concept, style position and skeleton, confirmed before styling; variants for important pages |
-| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (59 rules) |
+| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (62 rules) |
 | `site-design` | Subtract, then spacing, color, icons, copy, type, layout, details, one moment, motion, each checked |
 | `site-copy` | Copy in the brand's voice; German and English tells |
 | `site-polish` | States, the details people feel, motion, scored by a fresh reviewer |
 | `site-handoff` | Design tool to code: profile → design variables → code tokens, build compared with frames |
-| `site-verify` | Done means evidence: widths, lint, contrast, keyboard, reduced motion, facts traced; ships `render-check` (Chrome-rendered overflow, contrast, motion, names, targets per width) |
+| `site-verify` | Done means evidence: widths, lint, contrast, keyboard, reduced motion, facts traced; ships `render-check` (Chrome-rendered overflow, contrast, motion, names, targets per width; layout shift on a slow load and long content on request) |
 | `site-accessibility` | WCAG 2.2 AA check: brand contrast matrix with `contrast.mjs`, axe-core scan, keyboard, screen reader, zoom |
 | `site-acss` | Automatic.css: real tokens and utilities, no invented names ([docs](https://docs.automaticcss.com/)) |
 | `site-styleguide` | Automatic.css styleguide: values bound to real tokens, computed contrast per surface, values without a slot, and how to bring them into the dashboard |

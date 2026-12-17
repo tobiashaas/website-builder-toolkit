@@ -29,6 +29,8 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 | `--wait` | ms | `3000` | wait after the load event, before the page is scrolled through once and measured |
 | `--chrome <path>` | path | auto | browser binary; `CHROME_PATH` works too |
 | `--direction <file>` | path to a confirmed direction | none | also measure the style position from the file's front matter on the render (check `style-position`); axes the file leaves empty come from `website-builder/brand.md` |
+| `--layout-shift` | flag | off | load the page once more without cache on slow 4G (and a four times slower processor on phones), scroll through it and report what moved (check `layout-shift`); at the tested widths closest to 390 and 1440 px. Adds 15 to 40 s per width |
+| `--long-content` | flag | off | add one long word to every text in turn and report where it no longer fits (check `long-content`). Adds up to 10 s per width |
 | `--css-effect` | flag | off | also report declarations that change nothing (check `css-no-effect`), in every stylesheet of the page that is not framework or core |
 | `--css-only <pattern>` | text, comma-separated | | like `--css-effect`, but only for stylesheets whose URL or `<style#id>` contains the pattern; a named framework stylesheet is checked too |
 
@@ -48,6 +50,9 @@ Per width, on a fresh tab:
 | `gradient-text` | warn | `background-clip: text` |
 | `animation` | warn | running animations with `animation-iteration-count: infinite`, with their names |
 | `reduced-motion` | error | with `--reduced-motion`: animations still infinite, or still moving (`transform`, `translate`, `rotate`, `scale`, offsets) |
+| `scroll-reveal` | warn / manual | three or more elements below the first screen are transparent until they are scrolled to (warn, one finding with the count); an element in the normal flow that holds text and is still transparent after the page was scrolled through (manual: often the start state of a removed animation) |
+| `layout-shift` | error / warn | with `--layout-shift`: cumulative layout shift of the slow load above 0.25 (error) or 0.1 (warn), computed as Chrome does, shifts after input left out. Each element that moved by 0.01 or more is listed with distance, time and the likely cause: an image, iframe or video without `width` and `height` or `aspect-ratio`, an element inserted just before, or a web font replacing the fallback. Shifts the browser does not record (transforms, off-screen content, cross-origin frames) are not found |
+| `long-content` | warn | with `--long-content`: a text that is cut off, sticks out of its box or widens the page once a long word is added: a 20-letter word in headings, links, buttons and labels (`Datenschutzerklärung` on German pages, `internationalization` elsewhere), an e-mail address of 27 characters in other text. Sliders, tickers, scroll areas, texts with an ellipsis or line clamp and texts that are broken already are skipped; every text is put back. Up to 300 texts and 12 listed findings per width |
 | `image-alt` | error | rendered `img` without an `alt` attribute |
 | `image-priority` | error, warn | the largest `img` in the first viewport (at least 15 % of it, a stand-in for the LCP image) has `loading="lazy"` (error) or no `fetchpriority="high"` (warn); more than two images with `fetchpriority="high"` (warn). CSS background images are not considered |
 | `accessible-name` | error | link or button without text, `aria-label`, `aria-labelledby`, `title` or an `img alt` inside |

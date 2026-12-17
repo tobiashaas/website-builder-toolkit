@@ -1,0 +1,4 @@
+.hero { min-height: 100vh; }
+.panel { height: calc(100vh - 4rem); }
+.card:hover { transform: translateY(-4px); }
+.tile:hover { scale: 1.01; }
