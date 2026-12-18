@@ -43,7 +43,7 @@ Where a flow runs `site-verify`, run `site-accessibility` with it before handing
 
 **B. Brand.** Use the existing `website-builder/brand.md` / import existing guidelines with `site-brand` / interview with `site-brand` / none (neutral). Recommend import when material exists, interview when nothing exists, none only for build-only mode.
 
-**C. Stack.** CSS framework: Automatic.css / Tailwind / plain CSS / none. Builder: Etch / Bricks / other / none. Load `site-acss`, `site-etch`, `site-bricks` only for what is in use. Ask for the build tooling the project already uses (for Etch, for example, the Etch connector or Kevin Geary's toolkit); this toolkit doesn't write into builders by itself.
+**C. Stack.** CSS framework: Automatic.css / Tailwind / plain CSS / none. Builder: Etch / Bricks / other / none. Load `site-acss`, `site-etch`, `site-bricks` only for what is in use. Ask for the build tooling the project already uses (for Etch, for example, the Etch connector with the skills in its tab, or Kevin Geary's toolkit); this toolkit doesn't write into builders by itself.
 
 **D. Language** of the copy: German, English, other.
 

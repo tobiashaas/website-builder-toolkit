@@ -7,6 +7,8 @@ Shorter skills, after the writing guide in mattpocock/skills (`writing-for-agent
 - Descriptions of all 16 skills shortened: one trigger per case, no summary of the skill's content. Median 415 to 240 characters; they are loaded in every session.
 - `site-accessibility`: the WCAG checklist moved to `checklist.md` (`SKILL.md` 2,236 to 1,199 words).
 - `site-etch`, `site-bricks`: the element table and the docs links moved to `elements.md` (3,207 to 2,541 and 3,146 to 2,589 words). The rules for choosing an element stay in `SKILL.md`.
+- `site-etch`, `site-acss`, `site-wizard`: for build mechanics, point first to the skills Etch serves in a connected tab (`etch.skills.list()`); they match the connected version. The Etch docs and Kevin Geary's toolkit stay as the fallback.
+- `README.md`: rules for the project's rule file that make an agent use the skills; the skills.sh install route is tested.
 
 ## 0.8.0 (2026-12-18)
 

@@ -28,7 +28,7 @@ Which Etch element carries which content need. The rules for choosing are in `SK
 | Conditional content | Condition: `etch/condition` (`{#if …}`) | Ghost element. No else branch and no inline fallbacks: write the negated condition as a second block. Not for defensive checks. |
 | Reusable pattern | Component: `etch/component`; slots `{@slot name}` (`etch/slot-placeholder`, filled by `etch/slot-content`) | Content as props; variants as a select prop on a `data-*` attribute, not class names built from props. |
 
-**Before writing, look it up.** When an element, attribute or block type is not in this table, read the Etch docs page, or check Kevin Geary's markup reference (<https://github.com/kevingeary/gearyco-agentic-toolkit-for-etch>), instead of guessing:
+**Before writing, look it up.** When an element, attribute or block type is not in this table, or the skills in the tab (`etch.skills.list()`) say otherwise, the skills in the tab win: they match the connected Etch version. Without them, read the Etch docs page, or check Kevin Geary's markup reference (<https://github.com/kevingeary/gearyco-agentic-toolkit-for-etch>), instead of guessing:
 
 - Elements, all under `https://docs.etchwp.com/elements/`: `overview`, `section`, `container`, `div`, `text`, `heading`, `anchor`, `image`, `dynamic-image`, `svg`, `iframe`, `html`, `element` (Dynamic Element)
 - Loops and conditions: <https://docs.etchwp.com/elements/loop>, <https://docs.etchwp.com/loops/basic-loops>, <https://docs.etchwp.com/elements/condition>, <https://docs.etchwp.com/conditional-logic/intro-to-conditional-logic>

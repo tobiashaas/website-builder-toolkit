@@ -60,11 +60,23 @@ Plugins update themselves; skills.sh copies editable files that you update by ha
 | Antigravity CLI (Google, successor of Gemini CLI) | `git clone https://github.com/tobiashaas/website-builder-toolkit` then `agy plugin install ./website-builder-toolkit` | `git pull`, then install again |
 | Any other agent with Agent Skills support (Cursor, Copilot, …) | `npx skills@latest add tobiashaas/website-builder-toolkit` | manual: `npx skills update` |
 
-Tested on 09.11.2026 with version 0.1: Claude Code, Codex, Grok Build and Antigravity CLI install all skills (13 then, 16 today). Claude Code loads all 16; the other three were not tested again. skills.sh is not tested yet; the flat `skills/<name>/SKILL.md` layout follows the Agent Skills standard it reads.
+Tested on 09.11.2026 with version 0.1: Claude Code, Codex, Grok Build and Antigravity CLI install all skills (13 then, 16 today). Claude Code loads all 16; the other three were not tested again. skills.sh tested on 18.12.2026 with `skills` 1.11.0 and the agent set to Cursor: all 16 skills land in `.agents/skills/` with their reference files and scripts, identical to the repo, and `npx skills update` finds them. Whether Cursor then loads them was not tested.
 
 Agents without skill support: clone the repo next to your project and add one line to the project's `AGENTS.md`: `For website design and copy work, follow website-builder-toolkit/AGENTS.md.`
 
-`slop-lint` needs Node 18 or later and nothing else. `<skills>` is the folder that holds the skill folders (`skills/` in a clone); run it from your project:
+## Make the agent use them
+
+Skills load by themselves when a task matches their description. To make it binding, add rules to your project's rule file (`AGENTS.md`, `CLAUDE.md`, Cursor rules), for example:
+
+```
+For a new site or page, start with the site-wizard skill.
+Before building a form, navigation, dialog, custom widget or motion, read the site-accessibility skill.
+Before handing over a page, run the site-audit and site-verify skills, then the full check of site-accessibility, and report every checklist item as pass, fail or does not apply.
+```
+
+## Run the linter
+
+`slop-lint` needs Node 18 or later and nothing else. `<skills>` is the folder that holds the skill folders (`skills/` in a clone, `.agents/skills/` after skills.sh); run it from your project:
 
 ```bash
 node <skills>/site-audit/scripts/slop-lint.mjs src --brand website-builder/brand.md --adapter acss --lang de
