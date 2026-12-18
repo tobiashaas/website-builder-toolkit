@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 (2026-12-18)
 
 Shorter skills, after the writing guide in mattpocock/skills (`writing-for-agents`, MIT).
 
