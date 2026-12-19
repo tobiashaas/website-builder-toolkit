@@ -13,6 +13,7 @@ Renders a live URL in the locally installed Chrome at several widths and measure
 ```sh
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1440 --reduced-motion
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --color-scheme dark
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --format json --no-out
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
@@ -25,6 +26,7 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 | `--out <dir>` | path | see below | folder for `report.md` and `<width>.png` |
 | `--no-out` | flag | | write no files, even inside a project |
 | `--reduced-motion` | flag | off | emulate `prefers-reduced-motion: reduce`; animations that still run become errors |
+| `--color-scheme` | `light`, `dark` | `light` | the `prefers-color-scheme` the page is rendered with. It is set by the run and never taken from the machine; a page with a dark variant gets a second run with `dark` |
 | `--level` | `aa`, `aaa` | `aa` | contrast level: 4.5:1 and 3:1 (AA) or 7:1 and 4.5:1 (AAA) |
 | `--wait` | ms | `3000` | wait after the load event, before the page is scrolled through once and measured |
 | `--timeout` | seconds | `30` | how long the page may take to answer. Without an answer by then the run ends with a `load` error and the normal report; the widths after that one are not tried and are listed in its `alsoAt` |
@@ -35,9 +37,13 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 | `--css-effect` | flag | off | also report declarations that change nothing (check `css-no-effect`), in every stylesheet of the page that is not framework or core |
 | `--css-only <pattern>` | text, comma-separated | | like `--css-effect`, but only for stylesheets whose URL or `<style#id>` contains the pattern; a named framework stylesheet is checked too |
 
-Without `--out`, files go to `website-builder/reports/<YYYY-MM-DD>-<slug>-render/` when a `website-builder/` folder exists in the current directory or a parent (same convention as the other scripts); otherwise nothing is written.
+Without `--out`, files go to `website-builder/reports/<YYYY-MM-DD>-<slug>-render/` when a `website-builder/` folder exists in the current directory or a parent (same convention as the other scripts); otherwise nothing is written. The date is the local date, the slug is host and path of the page.
 
-Chrome is looked up in the usual install paths: `Program Files`, `Program Files (x86)` and `%LOCALAPPDATA%` on Windows, `/Applications` and `~/Applications` on macOS, `google-chrome`, `chromium` and friends on the Linux `PATH`. Startup can take more than 10 s; the script waits up to 30 s. The Chrome it started is ended and the temporary profile removed on every way out, also after Ctrl+C, `SIGTERM` or a closed terminal.
+A run never writes into the report folder of an earlier one. When the name is taken it writes `…-render-02/`, then `…-render-03/`, so the run with `--reduced-motion` and the run after a fix stand next to the first. The text report names the path (`report and screenshots: …`), the JSON has it as `outDir`. With `--out` the folder is your choice: the run writes into it, over files of the same name, and screenshots of widths this run did not test stay there.
+
+A user name and password in the address (`https://user:password@staging.example.com/`) reach the browser. They are cut from the output, from `report.md` and from every URL a finding names. An address that is turned down (`not an http(s) URL`) is not repeated in the error line when it has an `@` in it, because it may hold a login.
+
+Chrome is looked up in the usual install paths: `Program Files`, `Program Files (x86)` and `%LOCALAPPDATA%` on Windows, `/Applications` and `~/Applications` on macOS, `google-chrome`, `chromium` and friends on the Linux `PATH`. Startup can take more than 10 s; the script waits up to 30 s. The Chrome it started is ended and the temporary profile removed on every way out, also after Ctrl+C, `SIGTERM` or a closed terminal. So is the folder Chrome keeps for the profile's socket in the temp folder (`com.google.Chrome.XXXXXX`, `org.chromium.Chromium.XXXXXX`), which Chrome leaves behind when it is ended by a signal. Chrome runs with `--disable-component-update`: a profile that lives for one run needs no updates, and the empty download folder they leave in the temp folder is not created.
 
 ## Checks
 
@@ -46,8 +52,8 @@ Per width, on a fresh tab:
 | Check | Severity | What |
 | --- | --- | --- |
 | `reflow` | error | `scrollWidth > clientWidth` (WCAG 1.4.10). Lists the outermost elements past the right edge with width and right edge; skips `position: fixed` and everything inside a box with `overflow-x` other than `visible` (sliders, scroll containers) |
-| `contrast` | error | text color against `CSS.getBackgroundColors` (the method DevTools uses), WCAG 2.x ratio, large text at ≥ 24 px or ≥ 18.66 px and weight ≥ 700; up to 300 distinct text elements |
-| `contrast` | manual | text over a `url()` background image, `img`, `video` or `canvas`, a gradient where some stops pass and some fail, or a filter or blend mode; one finding per image source, never a guessed ratio |
+| `contrast` | error | text color against its background, WCAG 2.x ratio, large text at ≥ 24 px or ≥ 18.66 px and weight ≥ 700; up to 300 distinct text elements. The background comes from `CSS.getBackgroundColors` (the method DevTools uses) or, where styles cannot tell, from the rendered pixels (see below) |
+| `contrast` | manual | text over a `url()` background image, `img`, `video` or `canvas` (one finding per image source); text whose background changes behind it; text that could not be measured. Never a guessed ratio |
 | `gradient-text` | warn | `background-clip: text` |
 | `animation` | warn | running animations with `animation-iteration-count: infinite`, with their names |
 | `reduced-motion` | error | with `--reduced-motion`: animations still infinite, or still moving (`transform`, `translate`, `rotate`, `scale`, offsets) |
@@ -65,6 +71,28 @@ Per width, on a fresh tab:
 | `load` | error/warn | navigation failed, no answer within `--timeout`, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s. The status is the one of the document the navigation ends on, after every redirect and however the URL was spelled; after a redirect the finding names the final URL |
 
 The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`. Sizes may differ between the widths (fluid type); the first one is shown. Small targets with the same selector are one finding with their number and the smallest size.
+
+### `contrast`
+
+The text color is the computed `-webkit-text-fill-color`: the `color`, unless the page sets another fill. The background is what `CSS.getBackgroundColors` reports, or the background colors and gradient stops in the paint stack under the middle of the element. Inactive controls (`:disabled`, `aria-disabled="true"`) are left out, as in WCAG 1.4.3. Texts that look the same on the same background are measured once; on a panel, a shape or a gradient they count as the same only when they sit on the same part of it.
+
+Where styles cannot say what reaches the screen, both colors are read from the rendered pixels. The place of the text is captured twice, once with the text hidden and once with its line boxes filled with the text color, and the two are compared pixel by pixel. This is done when:
+
+- the text or an ancestor has an `opacity` below 1, a `filter` or a blend mode
+- a `::before` or `::after` draws a box of at least a fifth of the text's size (a panel, an overlay, an image) on an ancestor or on an element under the text, or an inline SVG lies under the text
+- a layer under the text has a filter, a backdrop filter or a blend mode, or is see-through without being an ancestor
+- a gradient passes at one stop and fails at another, or runs from lighter than the text to darker
+- the browser and the paint stack name different backgrounds
+
+| What the pixels show | Finding |
+| --- | --- |
+| at most 2 % of the text is below the minimum | none |
+| all of it is below | error with the measured pair, ending in `measured on the rendered pixels (<reason>)`; over a changing background the pair of the lowest spot |
+| a part of it is below | manual: `the background changes behind "…": NN % of the text is below …, lowest …` |
+| the text is not drawn where it is: hidden, clipped, off the screen, covered | manual, one finding per width with the number of texts |
+| not measured: another element is drawn over the text, what lies behind it has a running animation, or more than 60 screens per width hold such text | manual, one finding per reason with the number of texts |
+
+In JSON a pair that was read from the pixels carries `measured: "pixels"`.
 
 ### `style-position` (with `--direction`)
 
@@ -86,6 +114,8 @@ The check reads the stylesheets the rendered page really loads. It leaves out th
 
 For every declaration in those stylesheets the check removes it, compares the computed style of the elements its rule matches, and puts it back. A declaration is reported (warn) when its removal changed nothing at any tested width: another rule, the framework or the browser default already gives that value.
 
+- The computed value is compared (`auto`, `50%`, `1.5`), not the pixels it comes to at the tested width. `margin: 0 auto` on a container as wide as the screen and `height: auto` on a picture that is not squeezed come to the same pixels as without them, and are not reported.
+- A declaration without effect is tested again with the classes and inline styles the page had before scripts changed them: as it was loaded, before the scroll pass, and as it was parsed. The start state of a scroll reveal (`.reveal { opacity: 0 }` under `.reveal.is-in { opacity: 1 }`) has an effect there and is not reported. A state that only a click or a timer brings about is not seen.
 - Every matched element is compared, up to 300 per rule; beyond that an even spread, and the finding says "300 sampled of N".
 - Shorthands are judged as one declaration, as the browser serializes them (`border: 1px solid …`, not seventeen longhands).
 - Two rules that set the same value are both reported, because each alone is redundant. Where the twin has the same selector, the finding names its stylesheet ("the same declaration is also in …"), framework included. Remove one and run again.
@@ -113,7 +143,7 @@ render-check: 2 error(s), 0 warning(s), 1 manual check(s) at 2 width(s)
 
 A finding that shows at several widths is listed once, at the first, with `(also at …)`. A width without findings of its own therefore reads one of three ways: `no findings` (clean), `no further findings, N listed above also apply`, or `not measured` (the page did not load there; the summary line counts these widths).
 
-`--format json` prints `{ tool, version, url, [finalUrl], browser, level, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg] }] }`.
+`--format json` prints `{ tool, version, url, [finalUrl], browser, level, colorScheme, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg, measured] }] }`.
 
 After a redirect `url` stays the URL that was asked for and `finalUrl` is the one that was measured; the text output has a second line `redirected to <url>`, `report.md` a line `Redirected to: <url>`.
 
@@ -127,13 +157,15 @@ Exit codes: `0` no error-level finding, `1` at least one, `2` usage error, Node 
 node scripts/test/run.mjs
 ```
 
-Serves the pages in `scripts/test/fixtures/` on a random local port: one with deliberate problems (overflow, low contrast, gradient text, endless animation, image without alt, icon-only button, tiny target, zoom lock, exception, 404), one clean, one with guarded and unguarded motion. Skips with a message when Chrome or Node 22 is missing. A few tests give a run its own temp folder and end the run or its browser on purpose, by process id; these are skipped on Windows, the one that ends the browser also where `ps` is missing.
+Serves the pages in `scripts/test/fixtures/` on a random local port: one with deliberate problems (overflow, low contrast, gradient text, endless animation, image without alt, icon-only button, tiny target, zoom lock, exception, 404), one clean, one with guarded and unguarded motion, and pages for single checks, among them text on panels, overlays and shapes whose colors only the pixels show. Skips with a message when Chrome or Node 22 is missing. A few tests give a run its own temp folder and end the run or its browser on purpose, by process id; these are skipped on Windows, the one that ends the browser also where `ps` is missing.
 
 ## Known limitations
 
 - Automated checks only. Keyboard, focus order, screen reader output, 200 % and 400 % zoom and text spacing need a person (`site-accessibility`).
 - One state per page: the load state after one scroll pass. Menus, dialogs, hover, focus and form errors are not opened.
-- Contrast ignores `opacity` on ancestors, `text-shadow` and text over other text; the probe samples the paint stack at the element's center only.
+- Contrast leaves out `text-shadow`, text over other text, the colors of `::first-letter` and `::first-line`, and text inside an SVG. The paint stack is read under the middle of the element only. What a pseudo-element draws is seen when its element is an ancestor of the text or lies under the middle of it, not otherwise.
+- The pixels are read once per width, with the text a quarter down the screen. A background that stays in place while the page scrolls is measured at that one position.
+- One color scheme per run. A dark variant that a switch on the page turns on is a state, and states are not opened.
 - Animations driven by `requestAnimationFrame` (GSAP, many sliders) are invisible to `document.getAnimations()`; watch them with `--reduced-motion` in a real browser.
 - Target size doesn't apply the spacing exception of 2.5.8; check listed targets by hand.
 - `--hide-scrollbars` is on, so desktop widths have no classic scrollbar; layouts that only break with a 15 px scrollbar won't show.

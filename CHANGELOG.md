@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.10.0 (2026-12-19)
+
+The rest of the review of 0.8.1: the false alarms script by script, actions on a live site, `site-etch` cut down to the toolkit's own rules, reports that no longer replace each other, and the test suites on every push.
+
+`render-check`
+
+- Contrast is read from the rendered pixels where styles cannot say what reaches the screen: the place of the text is captured once with the text hidden and once with its line boxes filled with the text color, and the two are compared. Before, light text on a dark panel that a `::before` draws, on an inline SVG shape or with a blend mode was an error "1.00:1 #ffffff on #ffffff", measured against the page behind the panel. Text made unreadable by `opacity`, by a `filter` or by an overlay that an `::after` draws was not reported at all.
+- A text that fails on a part of its background (it runs off its panel, a gradient gets too light under it) is a manual finding with the share that fails and the lowest pair. Text that is not drawn where it is, and text that cannot be measured (another element over it, a running animation behind it), is one manual finding per reason. No ratio is printed that was not measured.
+- The text color is `-webkit-text-fill-color` where the page sets one. Inactive controls (`:disabled`, `aria-disabled="true"`) are no longer measured; WCAG 1.4.3 exempts them. The background of `body` is taken where the browser draws it, at the root: text over a fixed layer with a negative `z-index` is measured against that layer. Two texts with the same look on different parts of a panel, a shape or a gradient are both measured.
+- New option `--color-scheme light|dark`, default `light`: the page is rendered with that `prefers-color-scheme`. Before, the setting of the machine decided which variant of a page was measured. The scheme is named in the text header, in `report.md` and in JSON (`colorScheme`).
+- Chrome is started with `--force-color-profile=srgb`, so the colors in a screenshot are the CSS colors on every display.
+- `--css-effect` tests a declaration without effect again with the classes and inline styles the page had before scripts changed them: as it was loaded, before the scroll pass, and as it was parsed. Before, the start state of a scroll reveal (`.reveal { opacity: 0 }` under `.reveal.is-in { opacity: 1 }`) was reported on every page that was scrolled through, and deleting it removes the start of the animation.
+- `--css-effect` compares computed values (`auto`, percentages, numbers), not the pixels they come to at the tested widths. Before, `margin: 0 auto` on a container as wide as the screen and `height: auto` on a picture that is not squeezed were reported at 390 and 1440 px, the widths of the short set.
+
+`slop-lint`
+
+- `a11y/outline-none` no longer reports the removals that take nothing from keyboard users: `:focus:not(:focus-visible)`, an element that only a script can focus (`[tabindex="-1"]`, `main:focus`, `h1:focus`), and `:hover` or `:active` without `:focus`.
+- `a11y/outline-none`: one focus rule anywhere in the file no longer stands in for every removal. A second removal is no replacement (`outline: none; box-shadow: none`, `outline: 0; border: 0`), and for a link or a form control the focus style has to be for the same elements: `a:focus, button:focus { outline: none }` next to `.logo:focus-visible { outline: … }` is reported and names the selector. `outline-width: 0` and `outline-color: transparent` count as removals. For a class or an id alone, any focus style in the file still counts.
+- Words that are hype in one sentence and a plain fact in another moved from `copy/hype-word` (error) to `copy/soft-hype-word` (warn): `seamless`, `unlock`, `cutting edge` without the hyphen, `nahtlos`, `optimal`. Before, "Seamless gutters for your home" and "Die optimale Lagertemperatur liegt bei 12 Grad" were errors. `cutting-edge` with the hyphen stays an error.
+- A line that lists tells (`supercharge, seamless, unlock`) is one list of mentions also when its words belong to both word rules, and when one of the two is switched off.
+- `copy/placeholder-content` reads `Acme` as a name when it is written that way, and in any case with a company form (`ACME Corp`). `ACME` alone in capitals is the certificate protocol and `acme.sh` a program.
+- `a11y/zoom-disabled`, `perf/google-fonts` and the attributes of `design/scroll-reveal` are read with comments blanked. The viewport rule counts on the viewport meta tag (in a script on a line that reads like its content), the font host where it starts a URL in an attribute or a string. Before, `<!-- removed: user-scalable=no -->` above a correct viewport tag was an error, and a sentence that names `fonts.googleapis.com` a warning.
+- `design/scroll-reveal` reads its attributes in markup and scripts only. Before, a Markdown file with an example in a code block and a text file that names `data-aos` three times were reported; in Markdown the code blocks count with `--md-code`.
+
+`seo-check`
+
+- `jsonld-not-visible`: numbers that stand next to each other are read one by one. Before, the price `49,99 €` after `Art.-Nr. 12345`, after a year or after a struck-through old price, and a rating next to its count (`4.6` and `27 reviews`) ran together into one number and were reported as not on the page, an error that ends the run with exit code 1.
+- `jsonld-not-visible`: a name split by a soft hyphen, a zero-width space, `<wbr>` or an inline element (`Super<span>Phone</span>`) is found. The event date is found zero-padded (`05. Dezember`), as the start of a range (`5.–7. Dezember`, `5. bis 7.12.`), with an ordinal (`5th December`), with a two-digit year (`12/5/26`), at a later place than the first match (`bis 25.12., Termin 5.12.`) and with the month in the language of the page (`14 de agosto`), from the locale data of Node. A breadcrumb entry that is an icon counts with its `aria-label`, image alt or svg title.
+- `empty-anchor`: a link is named by the `aria-label` or the `<title>` of an svg inside it and by `aria-labelledby`. An svg with `aria-hidden="true"` and an id that is not on the page still name nothing.
+- `canonical-target`: the target is looked up under its own URL. Before, a URL in the run that redirects to the target was taken for it, depending on the order of the URLs, and the target was reported as a redirect. A target blocked by `robots.txt` is named as that instead of `HTTP null`.
+
+Actions on a live site
+
+- `acss-dashboard.md`: the backup comes before the write. It asked to keep a backup that was only made after the request was sent. The file name carries the time and an existing backup is never replaced; the backup is checked (it parses, it holds all keys) before anything is written, because a backup that a tool cut off is none.
+- `acss-dashboard.md`: a way back for each way of writing (`wp acss settings import`, "Import settings" in the dashboard, the request with the backup), and a check afterwards. The user is asked with the list of keys, old and new values.
+- `acss-dashboard.md`: the documented ways come first. In a connected Etch tab that lists an `acss` skill, that skill is the way. With shell access, `wp acss settings set` changes one key and checks the value; the dashboard menu has export and import since 4.0.2 (the file said 4.0.3). The request the dashboard sends is not documented and was run on 4.0.3 only: on another version it is compared with the dashboard's own request before it is sent. Checked against the Automatic.css docs on 2026-12-19.
+- `acss-dashboard.md`, font family: the old family's `@font-face` rules stay until the new family is verified. They were removed in step 3, two steps before the dashboard named the new family, so the site showed the fallback font in between and had no way back.
+- `site-polish`, worst-case content: test entries go to a staging or local copy where the setup names one. On the live site the user is asked first, every entry carries one mark in its title, and all of them are deleted and searched for again when the check is done.
+- `site-bricks`: the email action of a form is tested with the user's yes; a test sends mail.
+
+`site-etch`
+
+- Cut down to what the toolkit asks on top of Etch's own skills (2,643 and 754 words to 1,491). Etch serves its build mechanics as skills in the connected tab: how pages, classes, components and templates are written, where CSS goes, when to save. The sections that repeated them are gone: write paths through the API, native elements, managed styles and stylesheets, naming, components and templates, scripts. `elements.md` is removed for the same reason.
+- The line that overrides the file stands first: the skills in the tab win. The skill covers Etch for WordPress and Etch Studio; it said WordPress only.
+- New: where the tab comes from (the build tooling named in `setup.md`) and what to do without one. What the tab's skills name no way for is handed to the user and not written through another door: on a site without routes that holds for titles, descriptions, Open Graph and JSON-LD. The flow test of 0.9.0 had found no file that said where they go.
+- Saving follows the guide of the connection: in a person's open tab the save is theirs. The skill told the agent to save in the same script run.
+- Rules that contradicted another file are gone or reworded: "no `main` around the sections" against the checklist's "`main` once"; brand values "in one global variables stylesheet" against "no `:root` sheet"; "a heading one level down" per section. Self-hosting is a flat rule; "where privacy rules apply" asked for a legal judgment (`site-bricks`: the privacy mode of a video is the site owner's decision).
+- The lint hints are now a list of what to look for by hand, without the patterns that belonged to the removed sections. `--adapter etch` adds no rules.
+- Read against the skills of an Etch Studio tab on 2026-12-19 (`etch-studio`, `acss`, `bem`) and against the Etch connector 0.6.0. One fact was tested in the tab: block ids change on every load.
+
+Reports
+
+- A run never writes into the report folder of an earlier one. `render-check`, `seo-check` and `inventory` wrote to one folder per day, `render-check` per page: the run with `--reduced-motion`, the run after a fix and the inventory after a relaunch replaced the first, and `inventory` did so for another site too. A run that finds its name taken writes next to it, as `…-02/`, then `…-03/`. With `--out` the folder stays the user's choice and is written into.
+- `seo-check` with one URL writes `reports/<date>-<slug>-seo/`, with the page in the name as `render-check` has it; `site-verify` runs it per page. Several URLs and `--from-inventory` keep `reports/<date>-seo/`. The folder of a run is `outDir` in the JSON and in the last line on stderr.
+- `render-check` names its folder and dates its report with the local date, as the other scripts do. It took the UTC date, so for some hours of every day its folder carried another date than the reports next to it.
+- `render-check`: a run that ends before it wrote a file leaves no empty report folder, also after `SIGINT` and `SIGTERM`.
+- A login in the address (`https://user:password@host/`) reaches no report. `render-check` printed it in the first line of `report.md` and of the output, and Chrome names every URL of such a page with it: the target of a redirect, a failed request, the script of an error. It is cut from the output, the file and every finding.
+- `seo-check` and `inventory` read a staging copy behind HTTP Basic auth. With a login in the address every request failed ("Request cannot be constructed from a URL that includes credentials") and the report held the password. The login is taken out of the address and sent as a header to that origin only, so not after a redirect to another host, and it is in no output and no file.
+- An address that a script turns down (`not an http(s) URL`) is not repeated in the error line when it has an `@` in it. A typing mistake in an address with a login, such as a missing `https://` or a port that does not exist, printed the password.
+- `site-wizard`: nothing in `structure/`, `audits/` and `reports/` is replaced, and a second file or folder of the same name gets `-02`. The setup notes that an address asks for a login, never the login. `site-verify`, `site-accessibility`, `site-seo` and `site-structure` say where a later run lands.
+
+What a run of `render-check` leaves behind
+
+- Chrome's own folder in the temp folder is gone after a run. Chrome keeps the socket of a profile in a folder of its own there (`com.google.Chrome.XXXXXX`, on Linux `org.chromium.Chromium.XXXXXX`) and leaves it when it is ended by a signal, which is how every run ends it. The script removes the folder its own profile links to, once Chrome is gone: the two files Chrome puts there, and the folder when it is empty then.
+- Chrome starts with `--disable-component-update`. A profile that lives for one run began downloads during the measurement and left one more, empty folder per run.
+- The test for an empty temp folder now sees what Chrome leaves behind on macOS too. There Chrome takes its temp folder from `MAC_CHROMIUM_TMPDIR` and not from `TMPDIR`, so the test passed while the folders collected in the user's temp folder. A run of the suite on Linux showed it.
+
+Skills, maintenance
+
+- Every skill file carries a `last-reviewed` date. It was missing in `site-audit`, `site-brand` and `site-handoff` and in `slop-signs.md`, `de.md`, `en.md` and `plain-css.md`; the seven were read against the scripts as they are now. The three templates carry none, because they are copied into the project (`SCOPE.md` says so).
+- `plain-css.md`: the list "Lint hints" named patterns the lint "could flag" and marked some of them as implemented, among them several that were implemented without the mark and several that are not checked at all. It is now two lists: what `slop-lint` reports, with the rule ids, and what to look for by hand. Each line was tested with one example of its pattern.
+- `slop-signs.md`, `de.md`, `en.md`: a word that is meant literally is no finding, as in the word lists of `slop-lint`.
+- `site-audit`, `site-verify`, `site-accessibility`: a report that exists is not replaced; the second one of a day ends in `-02`.
+
+All scripts
+
+- The five test suites run on GitHub Actions for every push to `main` and every pull request (`.github/workflows/tests.yml`): the four suites without a browser and the repository's own lint on Node 18, 20, 22, 24 and 26, `render-check` on Node 22 with Chrome.
+- `slop-lint` tests that the rule table in its README is the output of `--list-rules --format md`.
+- A reader that closes the pipe early (`| head -1`) ends the run quietly on macOS too. There the write fails at times with `ENOTCONN` or `ECONNRESET` instead of `EPIPE`, because the pipe to another process is a socket; `slop-lint` then ended with a stack trace and exit code 1, in about 4 of 100 runs of its own test for this case.
+
 ## 0.9.0 (2026-12-19)
 
 The second part of the review of 0.8.1: the flow reaches an agent that has only the installed skills, the accessibility checklist covers level AA in full, and three checks test what their text says.

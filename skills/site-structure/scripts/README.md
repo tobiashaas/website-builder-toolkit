@@ -30,6 +30,10 @@ node <skills>/site-structure/scripts/inventory.mjs https://example.com/ --sitema
 
 Without `--out`, files go to `website-builder/structure/inventory-<YYYY-MM-DD>/` when a `website-builder/` folder exists in the current directory or a parent (same convention as the other scripts); otherwise only stdout is written.
 
+A run never writes into the folder of an earlier one. A second run on that day writes `inventory-<YYYY-MM-DD>-02/`, a third `-03/`, so the inventory from before a change stays next to the one from after it. The path is in the last line on stderr and `outDir` in the JSON. With `--out` the folder is your choice and the run writes into it, over an older inventory.
+
+A staging copy behind HTTP Basic auth is read when the start address carries the login (`https://user:password@staging.example.com/`). The login is sent as a header to that origin only, so not after a redirect to another host, and it is in no output and no file. An address that is turned down (`not an http(s) URL`) is not repeated in the error line when it has an `@` in it, because it may hold a login.
+
 ## Discovery
 
 1. The start URL is fetched first; its final URL (after redirects) defines the site host.
@@ -98,4 +102,4 @@ Serves two fixture sites from `scripts/test/fixtures/` on random local ports. `s
 - Word count removes `nav`, `header` and `footer` by element name; navigation built from `div`s still counts, and a `header` inside an `article` is removed too.
 - Duplicate checks compare exact text after trimming and lowercasing; near-duplicates are not detected.
 - Robots matching follows the common subset of RFC 9309. An unreachable `robots.txt` (5xx, timeout) is treated as no rules and noted, not as disallow-all.
-- No login, cookies or JavaScript; pages behind consent walls or bot protection return what a plain HTTP client gets.
+- No form login, cookies or JavaScript; pages behind consent walls or bot protection return what a plain HTTP client gets. HTTP Basic auth works with the login in the address.

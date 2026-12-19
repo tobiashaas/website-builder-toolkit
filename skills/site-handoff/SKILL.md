@@ -4,6 +4,7 @@ description: "Carry brand and design rules through a design tool (Figma, Paper, 
 license: CC-BY-4.0
 ---
 
+<!-- last-reviewed: 2026-12-19 -->
 # Handoff between design tool and code
 
 The brand profile is the source; the design tool and the code are two renderings of it. Drift starts when a value is typed into one of them instead of coming from the profile. This skill keeps three layers in step: **profile → design variables → code tokens**.

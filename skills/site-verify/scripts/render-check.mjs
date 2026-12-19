@@ -8,13 +8,14 @@
 // Node 22+ (global WebSocket), zero dependencies. Usage: scripts/README.md
 //
 //   node scripts/render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
-//        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
+//        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--color-scheme light|dark] [--level aa|aaa]
 //        [--wait 3000] [--timeout 30] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
 
 const VERSION = '0.1.0';
@@ -25,6 +26,8 @@ const NAV_TIMEOUT = 30; // seconds a page may take to answer; --timeout changes 
 const CDP_TIMEOUT = 120000; // one CDP command; without a limit a page that is stuck in a script holds the run for ever
 const CSS_EFFECT_TIMEOUT = 600000; // the CSS effect probe is one command and takes minutes on a large page
 const CONTRAST_CAP = 300;
+const SAMPLE_WINDOWS = 60; // screens per width on which colors are read from the rendered pixels
+const SAMPLE_MAX = 60000; // pixels read per text
 const SHOT_MAX_HEIGHT = 16000;
 const REVEAL_MIN = 3; // elements that fade in on scroll before it is a finding
 const LONG_CAP = 300; // texts tested per width with --long-content
@@ -84,14 +87,14 @@ function directionConfirmed(file) {
 function usage(msg) {
   if (msg) process.stderr.write(`render-check: ${msg}\n`);
   process.stderr.write(`usage: node render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
-       [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
+       [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--color-scheme light|dark] [--level aa|aaa]
        [--wait <ms>] [--timeout <seconds>] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 `);
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, level: 'aa', wait: 3000, timeout: NAV_TIMEOUT, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
+  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, colorScheme: 'light', level: 'aa', wait: 3000, timeout: NAV_TIMEOUT, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) usage(`${t} needs a value`); return v; };
@@ -102,6 +105,7 @@ function parseArgs(argv) {
     else if (t === '--out') a.out = val();
     else if (t === '--no-out') a.out = null;
     else if (t === '--reduced-motion') a.reducedMotion = true;
+    else if (t === '--color-scheme') { a.colorScheme = val().toLowerCase(); if (!['light', 'dark'].includes(a.colorScheme)) usage('--color-scheme is light or dark'); }
     else if (t === '--level') { a.level = val().toLowerCase(); if (!['aa', 'aaa'].includes(a.level)) usage('--level is aa or aaa'); }
     else if (t === '--wait') { a.wait = Number(val()); if (!Number.isFinite(a.wait) || a.wait < 0) usage('--wait takes milliseconds'); }
     else if (t === '--timeout') { a.timeout = Number(val()); if (!(a.timeout > 0 && a.timeout <= 3600)) usage('--timeout takes seconds, above 0 and up to 3600'); }
@@ -117,12 +121,13 @@ function parseArgs(argv) {
     else usage(`unexpected argument ${t}`);
   }
   if (!a.url) usage('no URL given');
-  try { const u = new URL(a.url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`not an http(s) URL: ${a.url}`); }
+  try { const u = new URL(a.url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`not an http(s) URL: ${echoed(a.url)}`); }
   return a;
 }
 
 // ---------------------------------------------------------------------------
-// Output folder: website-builder/reports/<date>-<slug>-render/ when a data folder exists
+// Output folder: website-builder/reports/<date>-<slug>-render/ when a data folder exists; a later run of the same
+// page on that day writes <date>-<slug>-render-02/ and so on
 // ---------------------------------------------------------------------------
 function findDataFolder(start) {
   let dir = path.resolve(start);
@@ -139,7 +144,41 @@ function slugFor(url) {
   const s = `${u.hostname.replace(/^www\./, '')}${u.pathname}`.toLowerCase().replace(/\.(html?|php)$/, '');
   return s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'page';
 }
-const today = () => new Date().toISOString().slice(0, 10);
+// The local date, as in the other scripts: late in the evening the UTC date is already the next day, or still the last.
+const today = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+// A report folder is never written twice. A run that finds the name taken writes next to it, as <name>-02, <name>-03
+// and so on. mkdir without `recursive` fails when the folder exists, so two runs that start at the same moment
+// do not end in one folder either.
+function freshFolder(base) {
+  fs.mkdirSync(path.dirname(base), { recursive: true });
+  for (let n = 1; n <= 999; n++) {
+    const dir = n === 1 ? base : `${base}-${String(n).padStart(2, '0')}`;
+    try { fs.mkdirSync(dir); return dir; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new Error(`no free folder name left next to ${base}`);
+}
+// A run that ends before it wrote a file leaves no empty report folder behind, or the next run would be numbered -02
+// next to nothing. rmdir removes an empty folder only.
+let ownFolder = null;
+const dropEmptyFolder = () => { if (ownFolder) { try { fs.rmdirSync(ownFolder); } catch {} } };
+process.on('exit', dropEmptyFolder);
+// The address of a staging copy can carry a login (https://user:password@host/). It reaches the browser and no report:
+// printable() gives the URL without it, and withoutLogin() cuts it from a finished report, because Chrome names every
+// URL of such a page with it (the document, its redirects, failed requests, the scripts of an error).
+function printable(url) {
+  try { const u = new URL(url); if (!u.username && !u.password) return url; u.username = ''; u.password = ''; return u.href; } catch { return url; }
+}
+function withoutLogin(url) {
+  let u;
+  try { u = new URL(url); } catch { return (s) => s; }
+  if (!u.username && !u.password) return (s) => s;
+  // Whatever stands as a login before this host is cut, however the browser spells it.
+  const login = new RegExp(`://[^\\s/?#@]*@(?=${u.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'g');
+  return (s) => s.replace(login, '://');
+}
+// An address that is turned down is echoed back in the error message, but not when it has an @ in it: then it may
+// hold a login, and where the login ends cannot be told in an address that is no web address.
+const echoed = (u) => (String(u).includes('@') ? '(not shown: it has an @ in it and may hold a login)' : u);
 
 // ---------------------------------------------------------------------------
 // Chrome discovery and launch
@@ -176,10 +215,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let endChrome = async () => {};
 let stopping = false;
 
+// Chrome keeps the socket of a profile in a folder of its own in the temp folder (com.google.Chrome.XXXXXX on macOS,
+// org.chromium.Chromium.XXXXXX on Linux) and leaves it there when it is ended by a signal. The profile links to it:
+// that is how the folder of this run is told from the one of the user's own browser. Only the two files Chrome puts
+// there are removed, and the folder only when it is empty then.
+function socketFolderOf(profile) {
+  try { return path.dirname(fs.readlinkSync(path.join(profile, 'SingletonSocket'))); } catch { return null; }
+}
+function removeSocketFolder(dir) {
+  if (!dir || !path.isAbsolute(dir)) return;
+  for (const name of ['SingletonSocket', 'SingletonCookie']) { try { fs.unlinkSync(path.join(dir, name)); } catch {} }
+  try { fs.rmdirSync(dir); } catch {}
+}
+
 async function launchChrome(bin) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-'));
+  // --disable-component-update: a profile that lives for one run needs no updates. Without it Chrome starts downloads
+  // during the measurement and leaves an empty folder for them in the temp folder.
   const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--hide-scrollbars', '--mute-audio', '--force-color-profile=srgb',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'];
   if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.unshift('--no-sandbox');
   let proc;
@@ -203,15 +257,18 @@ async function launchChrome(bin) {
     await until('exit', 5000);
     if (!exited) { try { proc.kill('SIGKILL'); } catch {} await until('exit', 2000); }
     await until('close', 2000);
+    const socketFolder = socketFolderOf(profile); // read now: Chrome is gone and the profile is still there
     for (let i = 0; i < 10; i++) {
       try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(300); }
     }
+    removeSocketFolder(socketFolder);
   })());
   endChrome = cleanup;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => {
     stopping = true;
     // No handler is left by now (once), so the same signal ends this process the way it would have without one.
-    cleanup().then(() => (process.platform === 'win32' ? process.exit(130) : process.kill(process.pid, sig)));
+    // A signal ends the process without the exit event, so the empty report folder is removed here.
+    cleanup().then(() => { dropEmptyFolder(); if (process.platform === 'win32') process.exit(130); else process.kill(process.pid, sig); });
   });
   // Chrome writes the chosen port into DevToolsActivePort; startup can take more than 10 s.
   const portFile = path.join(profile, 'DevToolsActivePort');
@@ -282,6 +339,214 @@ const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(Math.min(255, Mat
 const fmtRatio = (r) => { const t = (Math.floor(r * 100) / 100).toFixed(2); return `${t}:1`; };
 const isLarge = (px, weight) => px >= 24 || (px >= 18.66 && weight >= 700);
 const minRatio = (large, level) => (level === 'aaa' ? (large ? 4.5 : 7) : (large ? 3 : 4.5));
+const closeTo = (p, q) => Math.abs(p.r - q.r) <= 3 && Math.abs(p.g - q.g) <= 3 && Math.abs(p.b - q.b) <= 3;
+const sameColors = (a, b) => a.every((p) => b.some((q) => closeTo(p, q))) && b.every((q) => a.some((p) => closeTo(p, q)));
+
+// ---------------------------------------------------------------------------
+// Colors from the rendered pixels. Where styles cannot say what lies behind a text or what color reaches the screen
+// (a panel drawn by a pseudo-element, an svg, opacity, a filter, a blend mode), two screenshots of the text's place do:
+// one with the text hidden, one with the text's line boxes filled with the text color. Both are drawn by the page as a
+// highlight of the text (CSS Custom Highlight API), so everything the page does to the text is done to them.
+// ---------------------------------------------------------------------------
+// A PNG as Chrome writes it: 8 bit, RGB or RGBA, not interlaced.
+function decodePng(buf) {
+  let p = 8, w = 0, h = 0, type = 0;
+  const idat = [];
+  while (p + 8 <= buf.length) {
+    const len = buf.readUInt32BE(p), name = buf.toString('latin1', p + 4, p + 8);
+    if (name === 'IHDR') { w = buf.readUInt32BE(p + 8); h = buf.readUInt32BE(p + 12); type = buf[p + 17]; if (buf[p + 16] !== 8 || buf[p + 20] !== 0) throw new Error('PNG is not 8 bit or is interlaced'); }
+    else if (name === 'IDAT') idat.push(buf.subarray(p + 8, p + 8 + len));
+    p += 12 + len;
+  }
+  const bpp = type === 6 ? 4 : type === 2 ? 3 : 0;
+  if (!bpp || !w || !h) throw new Error(`PNG color type ${type} is not supported`);
+  const raw = zlib.inflateSync(Buffer.concat(idat)), stride = w * bpp, data = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const filter = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? data[dst + x - bpp] : 0, b = y ? data[dst + x - stride] : 0, c = x >= bpp && y ? data[dst + x - stride - bpp] : 0;
+      let v = raw[src + x];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) { const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      data[dst + x] = v & 255;
+    }
+  }
+  return { w, h, bpp, data };
+}
+
+// Runs in the page, one phase per call.
+// begin: the rules for the highlights; text shadows and CSS animations rest while the pixels are read.
+// window: scrolls to one screen, hides the texts named and returns their line boxes. solid: fills these boxes with
+// each text's color. clear: takes the highlights away. end: takes the rules away.
+function sampleStep(o) {
+  const key = '__renderCheckSample';
+  const st = window[key] || (window[key] = {});
+  if (o.phase === 'begin') {
+    // Without the highlight API (Chrome before 105) nothing is changed and nothing is measured.
+    if (typeof Highlight === 'undefined' || !CSS.highlights) { delete window[key]; return false; }
+    st.x = window.scrollX; st.y = window.scrollY;
+    const off = 'color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important;';
+    st.still = new CSSStyleSheet();
+    st.still.replaceSync('[data-rc-i] { transition: none !important; }');
+    st.rules = new CSSStyleSheet();
+    st.rules.replaceSync(`[data-rc-i] { text-shadow: none !important; } *, *::before, *::after { animation-play-state: paused !important; } ::highlight(rc-hide) { ${off} }${o.colors.map((c, n) => ` ::highlight(rc-${n}) { ${off} background-color: ${c} !important; }`).join('')}`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, st.still, st.rules];
+    return true;
+  }
+  const clear = () => {
+    CSS.highlights.delete('rc-hide');
+    for (const n of (st.groups || new Map()).keys()) CSS.highlights.delete(`rc-${n}`);
+  };
+  if (o.phase === 'window') {
+    window.scrollTo({ left: 0, top: o.y, behavior: 'instant' });
+    st.groups = new Map();
+    const all = [], rects = {}, later = [], taken = [];
+    const meet = (a, b) => a[0] < b[0] + b[2] - 1 && b[0] < a[0] + a[2] - 1 && a[1] < b[1] + b[3] - 1 && b[1] < a[1] + a[3] - 1;
+    for (const [i, n] of o.texts) {
+      const el = document.querySelector(`[data-rc-i="${i}"]`);
+      if (!el) continue;
+      const boxes = [], ranges = [];
+      for (const node of el.childNodes) {
+        if (node.nodeType !== 3 || !node.nodeValue.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        ranges.push(range);
+        for (const q of range.getClientRects()) {
+          const x0 = Math.max(0, Math.ceil(q.left)), y0 = Math.max(0, Math.ceil(q.top)), x1 = Math.min(innerWidth, Math.floor(q.right)), y1 = Math.min(innerHeight, Math.floor(q.bottom));
+          if (x1 - x0 >= 4 && y1 - y0 >= 4) boxes.push([x0 + Math.round(window.scrollX), y0 + Math.round(window.scrollY), x1 - x0, y1 - y0]);
+        }
+      }
+      // Two texts in one place (one of them clipped or covered, slides that lie on top of each other) would be read as
+      // one: the later one waits for a screen of its own.
+      if (boxes.some((b) => taken.some((t) => meet(b, t)))) { later.push(i); continue; }
+      taken.push(...boxes);
+      all.push(...ranges);
+      if (!st.groups.has(n)) st.groups.set(n, []);
+      st.groups.get(n).push(...ranges);
+      if (boxes.length) rects[i] = boxes.slice(0, 8);
+    }
+    CSS.highlights.set('rc-hide', new Highlight(...all));
+    return { rects, later };
+  }
+  if (o.phase === 'solid') {
+    CSS.highlights.delete('rc-hide');
+    for (const [n, ranges] of st.groups) CSS.highlights.set(`rc-${n}`, new Highlight(...ranges));
+    return true;
+  }
+  if (o.phase === 'clear') { clear(); st.groups = null; return true; }
+  if (o.phase === 'end') {
+    clear();
+    // Shadows come back while transitions are still off, so that nothing fades in afterwards.
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== st.rules);
+    void document.body.offsetHeight;
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== st.still);
+    window.scrollTo({ left: st.x || 0, top: st.y || 0, behavior: 'instant' });
+    delete window[key];
+    return true;
+  }
+  return null;
+}
+
+// A: the screen with the texts hidden. B: with their line boxes filled with the text color. rects: the line boxes of
+// one text inside both. A gives the background and B the text color, pixel by pixel.
+function readSample(A, B, rects, text, need) {
+  if (A.w !== B.w || A.h !== B.h) return null;
+  const at = (img, x, y) => { const o = (y * img.w + x) * img.bpp; return (img.data[o] << 16) | (img.data[o + 1] << 8) | img.data[o + 2]; };
+  const near = (p, q) => Math.abs((p >> 16) - (q >> 16)) <= 2 && Math.abs(((p >> 8) & 255) - ((q >> 8) & 255)) <= 2 && Math.abs((p & 255) - (q & 255)) <= 2;
+  const rgb = (p) => ({ r: p >> 16, g: (p >> 8) & 255, b: p & 255, a: 1 });
+  const most = (list) => { const m = new Map(); for (const v of list) m.set(v, (m.get(v) || 0) + 1); let best = null, n = 0; for (const [v, c] of m) if (c > n) { best = v; n = c; } return best; };
+  const area = rects.reduce((n, r) => n + r[2] * r[3], 0);
+  const step = Math.max(1, Math.ceil(Math.sqrt(area / SAMPLE_MAX)));
+  const backs = [], fills = [];
+  // One pixel in from every edge: an edge can be a blend of both colors.
+  for (const [rx, ry, rw, rh] of rects) {
+    for (let y = ry + 1; y < Math.min(ry + rh, A.h) - 1; y += step) for (let x = rx + 1; x < Math.min(rx + rw, A.w) - 1; x += step) { backs.push(at(A, x, y)); fills.push(at(B, x, y)); }
+  }
+  if (!backs.length) return null;
+  // A color that looks flat can vary by a step or two: the most frequent value stands for it. And where the fill has
+  // the color the styles give (the text color over this background), that exact color is taken.
+  const bm = most(backs), fm = most(fills.filter((f, k) => !near(f, backs[k])));
+  const pairs = new Map();
+  let drawn = 0;
+  for (let k = 0; k < backs.length; k++) {
+    const bg = rgb(near(backs[k], bm) ? bm : backs[k]), styled = over(text, bg);
+    let fg;
+    if (near(fills[k], backs[k])) {
+      // Nothing changed here: the text has the color of what lies behind it, or it is not drawn at this spot at all
+      // (clipped, covered, hidden).
+      if (ratio(styled, bg) >= 1.1) continue;
+      fg = styled;
+    } else {
+      const seen = rgb(fills[k]);
+      fg = closeTo(seen, styled) ? styled : near(fills[k], fm) ? rgb(fm) : seen;
+    }
+    drawn++;
+    const id = `${hex(fg)}${hex(bg)}`;
+    let e = pairs.get(id);
+    if (!e) { e = { fg, bg, r: ratio(fg, bg), n: 0 }; pairs.set(id, e); }
+    e.n++;
+  }
+  if (drawn < Math.max(8, backs.length * 0.05)) return { kind: 'covered' };
+  const low = [...pairs.values()].filter((e) => e.r < need);
+  const share = low.reduce((n, e) => n + e.n, 0) / drawn;
+  if (share <= 0.02) return { kind: 'pass' };
+  // The lowest ratio that a felt part of the text has; single pixels do not count.
+  const felt = low.filter((e) => e.n >= drawn * 0.01);
+  const worst = (felt.length ? felt : low).reduce((x, y) => (y.r < x.r ? y : x));
+  if (share < 0.98) return { kind: 'mixed', share, worst };
+  const common = low.reduce((x, y) => (y.n > x.n ? y : x));
+  return common.n >= drawn * 0.9 ? { kind: 'pair', fg: common.fg, bg: common.bg, r: common.r } : { kind: 'pair', fg: worst.fg, bg: worst.bg, r: worst.r, varied: true };
+}
+
+// wanted: [{ t, text, need }], t from the probe, text its color. Returns what readSample says, by index of the text.
+// Texts that lie within half a screen of each other share two screenshots; the first of them sits a quarter down its
+// screen, below what sticks to the top edge.
+async function samplePixels(s, wanted, viewH) {
+  const step = async (o) => (await s('Runtime.evaluate', { expression: `(${sampleStep})(${JSON.stringify(o)})`, returnByValue: true })).result?.value;
+  const colors = [...new Set(wanted.map((x) => x.t.color))];
+  const todo = wanted.filter((x) => x.t.ty !== null).sort((a, b) => a.t.ty - b.t.ty);
+  const out = new Map();
+  if (!await step({ phase: 'begin', colors })) return out;
+  for (const x of wanted) if (x.t.ty === null) out.set(x.t.i, { kind: 'covered' }); // no line of it has a size
+  try {
+    for (let screens = 0; todo.length; screens++) {
+      if (screens === SAMPLE_WINDOWS) { for (const x of todo) out.set(x.t.i, { kind: 'late' }); break; }
+      const first = todo[0].t.ty;
+      let group = [];
+      while (todo.length && todo[0].t.ty - first <= viewH / 2) group.push(todo.shift());
+      const g = await step({ phase: 'window', y: Math.max(0, Math.round(first - viewH / 4)), texts: group.map((x) => [x.t.i, colors.indexOf(x.t.color)]) });
+      if (g && g.later.length) {
+        todo.unshift(...group.filter((x) => g.later.includes(x.t.i)));
+        group = group.filter((x) => !g.later.includes(x.t.i));
+      }
+      // A text without a place on this screen: off to the side, or too small to read.
+      if (g) for (const x of group) if (!g.rects[x.t.i]) out.set(x.t.i, { kind: 'covered' });
+      const boxes = g ? Object.values(g.rects).flat() : [];
+      if (boxes.length) {
+        const x0 = Math.min(...boxes.map((r) => r[0])), y0 = Math.min(...boxes.map((r) => r[1]));
+        const clip = { x: x0, y: y0, width: Math.max(...boxes.map((r) => r[0] + r[2])) - x0, height: Math.max(...boxes.map((r) => r[1] + r[3])) - y0, scale: 1 };
+        const shot = async () => decodePng(Buffer.from((await s('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false })).data, 'base64'));
+        try {
+          const A = await shot();
+          await step({ phase: 'solid' });
+          const B = await shot();
+          for (const x of group) {
+            const rects = g.rects[x.t.i];
+            if (rects) out.set(x.t.i, readSample(A, B, rects.map(([rx, ry, w, h]) => [rx - x0, ry - y0, w, h]), x.text, x.need));
+          }
+        } catch (e) {
+          if (e.timedOut) throw e; // a screenshot that cannot be read leaves these texts unmeasured
+        }
+      }
+      await step({ phase: 'clear' });
+    }
+  } finally {
+    await step({ phase: 'end' }).catch(() => {});
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // In-page probe (stringified and run with Runtime.evaluate). Must be self-contained.
@@ -586,15 +851,82 @@ function pageProbe(opts) {
   const parents = new Set();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.trim()) parents.add(n.parentElement);
   const scrollX0 = window.scrollX, scrollY0 = window.scrollY;
+  const media = /^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|OBJECT|EMBED)$/;
+  const isImage = (v) => /url\(|image-set\(|element\(|cross-fade\(/.test(v || '');
+  const paints = (c) => rgba(c.backgroundColor).a > 0 || c.backgroundImage !== 'none';
+  // The background of body is drawn by the root when the root has none of its own: under everything else on the page.
+  const rootPaints = paints(getComputedStyle(docEl));
+  // Opacity, a filter or a blend mode on the element or an ancestor change the colors that reach the screen.
+  // kind names the nearest of them, sig holds all of them with their values.
+  const effects = new Map();
+  const effect = (e) => {
+    if (!e) return null;
+    if (effects.has(e)) return effects.get(e);
+    const c = getComputedStyle(e), up = effect(e.parentElement);
+    const own = parseFloat(c.opacity) < 1 ? 'opacity' : c.filter !== 'none' ? 'a filter' : c.mixBlendMode !== 'normal' ? 'a blend mode' : null;
+    const v = own ? { kind: own, sig: `${up ? up.sig : ''}/${c.opacity} ${c.filter} ${c.mixBlendMode}` } : up;
+    effects.set(e, v);
+    return v;
+  };
+  // An svg by its markup: two that differ are not the same thing behind a text.
+  const marks = new Map();
+  const mark = (svg) => {
+    if (!marks.has(svg)) { const h = svg.outerHTML; let n = 0; for (let i = 0; i < h.length; i++) n = (n * 31 + h.charCodeAt(i)) | 0; marks.set(svg, `${h.length}:${n}`); }
+    return marks.get(svg);
+  };
+  const moving = new Set();
+  for (const a of document.getAnimations()) if (a.playState === 'running' && a.effect && a.effect.target) moving.add(a.effect.target);
+  // A ::before or ::after box that is drawn and large enough to lie behind the text. Where it sits in the paint
+  // order cannot be read from the page, so such a text is measured on the pixels.
+  const pseudoPaint = (e, tw, th) => {
+    for (const which of ['::before', '::after']) {
+      const ps = getComputedStyle(e, which);
+      if (ps.content === 'none' || ps.content === 'normal' || ps.display === 'none' || ps.visibility !== 'visible' || ps.opacity === '0' || !paints(ps)) continue;
+      // A bullet, an underline, an icon: too small to lie behind a fifth of the widest line.
+      if (Math.min(parseFloat(ps.width), tw) * Math.min(parseFloat(ps.height), th) < tw * th / 5) continue;
+      const m = /^matrix\(([^)]+)\)/.exec(ps.transform);
+      if (m) { const [a, b, c, d] = m[1].split(',').map(Number); if (a * d - b * c === 0) continue; } // scaled to nothing
+      return which;
+    }
+    return null;
+  };
   let idx = 0;
   for (const el of parents) {
     if (idx >= opts.cap) break;
     if (!el || el.closest('script, style, noscript, template, svg, option, title')) continue;
+    // Inactive controls are exempt from the contrast minimum (WCAG 1.4.3).
+    if (el.closest(':disabled, [aria-disabled="true"]')) continue;
     if (!visible(el)) continue;
     const cs = getComputedStyle(el);
     if (cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text') continue;
-    const col = rgba(cs.color);
+    // The color the glyphs are filled with: -webkit-text-fill-color where it is set, else color.
+    const fill = cs.webkitTextFillColor || cs.color;
+    const col = rgba(fill);
     if (col.a === 0) continue;
+    // The text itself: the size of its widest line, to tell what is large enough to lie behind it, and where it is in
+    // the document (ty: the middle of its first line, box: all of its lines).
+    let tw = 0, th = 0, ty = null, box = null;
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.nodeValue.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        if (q.width <= 1 || q.height <= 1) continue;
+        const x = q.left + window.scrollX, y = q.top + window.scrollY;
+        if (ty === null) ty = y + q.height / 2;
+        if (q.width > tw) { tw = q.width; th = q.height; }
+        box = box ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + q.width), Math.max(box[3], y + q.height)] : [x, y, x + q.width, y + q.height];
+      }
+    }
+    // Where the text lies on a box behind it, in tenths of that box. Two texts that look the same are measured once,
+    // unless they sit on different parts of a panel, a shape or a gradient.
+    const spot = (g) => {
+      const b = g.getBoundingClientRect();
+      if (!box || !(b.width > 0 && b.height > 0)) return '';
+      const gx = b.left + window.scrollX, gy = b.top + window.scrollY;
+      const tenth = (v, from, size) => Math.round((v - from) / size * 10);
+      return [tenth(box[0], gx, b.width), tenth(box[2], gx, b.width), tenth(box[1], gy, b.height), tenth(box[3], gy, b.height)].join(',');
+    };
     // Image or video behind the text? Walk the paint stack under the element center, then ancestors.
     let behind = null;
     const r = el.getBoundingClientRect();
@@ -605,42 +937,64 @@ function pageProbe(opts) {
     const cy = Math.min(innerHeight - 1, Math.max(0, rr.top + rr.height / 2));
     const stack = document.elementsFromPoint(cx, cy);
     const at = stack.indexOf(el);
+    // Something else drawn over the text at this spot (a dialog, a banner): the pixels would show that and not the text.
+    // An ancestor listed above the text is there for its pseudo-element, which the pixels do show correctly.
+    const above = stack.slice(0, Math.max(at, 0)).some((e) => !el.contains(e) && !e.contains(el) && (media.test(e.tagName) || paints(getComputedStyle(e))));
     const checkBox = (e) => {
-      if (/^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|OBJECT|EMBED)$/.test(e.tagName)) return `${e.tagName.toLowerCase()} behind the text (${sel(e)})`;
+      if (media.test(e.tagName)) return `${e.tagName.toLowerCase()} behind the text (${sel(e)})`;
       const ecs = getComputedStyle(e);
+      // Where the root has no background, the one of body is drawn in its place.
+      const src = rootPaints ? e : e === document.body ? null : e === docEl ? document.body : e;
+      const bcs = src === e ? ecs : src ? getComputedStyle(src) : null;
       // Gradients are resolved by CSS.getBackgroundColors; url() images are ignored by it, so flag them.
-      if (/url\(|image-set\(|element\(|cross-fade\(/.test(ecs.backgroundImage || '')) return `background-image on ${sel(e)}`;
+      if (bcs && isImage(bcs.backgroundImage)) return `background-image on ${sel(src)}`;
       if (ecs.filter !== 'none' || (ecs.backdropFilter && ecs.backdropFilter !== 'none') || ecs.mixBlendMode !== 'normal' || (e !== el && parseFloat(ecs.opacity) < 1 && !e.contains(el))) complex = true;
+      if (!bcs) return null;
       // Each layer is a list of possible colors: one for a flat color, all stops for a gradient. A gradient with its
       // own size (underline, dots, grid lines) does not fill the box and is left out.
-      const sizes = ecs.backgroundSize.split(/,\s*/);
-      for (const [n, img] of splitLayers(ecs.backgroundImage).entries()) {
+      const sizes = bcs.backgroundSize.split(/,\s*/);
+      for (const [n, img] of splitLayers(bcs.backgroundImage).entries()) {
         const fills = sizes[n % sizes.length].split(' ').every((v) => /^(?:auto|cover|contain)$/.test(v) || (/%$/.test(v) && parseFloat(v) >= 100));
         if (!/gradient\(/.test(img)) continue;
         if (!fills) { partial = true; continue; }
         const stops = [...new Set(img.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g) || [])];
         if (!stops.length) { complex = true; continue; }
         layers.push(stops);
+        if (stops.length > 1 && !onGradient) onGradient = spot(src);
         if (stops.every((c) => rgba(c).a >= 1)) return 'stop';
       }
-      const bgc = rgba(ecs.backgroundColor);
-      if (bgc.a > 0) layers.push([ecs.backgroundColor]);
+      const bgc = rgba(bcs.backgroundColor);
+      if (bgc.a > 0) layers.push([bcs.backgroundColor]);
       return bgc.a >= 1 ? 'stop' : null;
     };
     // Own fallback when CSS.getBackgroundColors gives up (it does for text next to overlapping inline children):
     // the background colors and gradient stops in the paint stack, top to bottom, unless a filter or blend mode is involved.
     const layers = [];
-    let complex = false, partial = false;
+    let complex = false, partial = false, why = null, animated = false, onWhy = '', onGradient = '';
     const list = at >= 0 ? stack.slice(at) : [];
     for (let e = el; e && !list.includes(e); e = e.parentElement) list.push(e); // ancestors when the stack misses the element
-    for (const e of list) { const v = checkBox(e); if (v === 'stop') break; if (v) { behind = v; break; } }
+    for (const e of list) {
+      if (moving.has(e)) animated = true;
+      const pp = tw ? pseudoPaint(e, tw, th) : null;
+      if (pp && !why) { why = `${sel(e, pp)} is drawn here`; onWhy = spot(e); }
+      if (!why && e !== el && e.namespaceURI === 'http://www.w3.org/2000/svg') {
+        const svg = e.ownerSVGElement || e;
+        why = `an svg lies behind the text (${sel(svg)})`;
+        onWhy = `${spot(svg)} ${mark(svg)}`;
+      }
+      const v = checkBox(e);
+      if (v === 'stop') break;
+      if (v) { behind = v; break; }
+    }
+    const fx = effect(el);
     // Same look on the same background is measured once. The background belongs in the key: a readable
-    // element must not hide an unreadable one that only differs in what lies behind it.
-    const key = [sel(el), cs.color, cs.fontSize, cs.fontWeight, behind, complex, ...layers.map(String), ...list.map((e) => getComputedStyle(e).backgroundImage).filter((b) => b !== 'none')].join('|');
+    // element must not hide an unreadable one that only differs in what lies behind it. Where the layers behind cannot
+    // be told from styles at all, every such text is measured.
+    const key = [sel(el), fill, cs.fontSize, cs.fontWeight, behind, complex ? idx : '', why, onWhy, onGradient, fx ? fx.sig : '', ...layers.map(String), ...list.map((e) => getComputedStyle(e).backgroundImage).filter((b) => b !== 'none')].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
     el.setAttribute('data-rc-i', String(idx));
-    out.text.push({ i: idx, selector: sel(el), color: cs.color, fontSize: parseFloat(cs.fontSize), fontWeight: parseInt(cs.fontWeight, 10) || 400, text: sample(el.textContent), behind, layers: complex ? null : layers, partial });
+    out.text.push({ i: idx, selector: sel(el), color: fill, fontSize: parseFloat(cs.fontSize), fontWeight: parseInt(cs.fontWeight, 10) || 400, text: sample(el.textContent), behind, layers: complex ? null : layers, partial, complex, why, fx: fx ? fx.kind : null, animated, above, ty });
     idx++;
   }
   window.scrollTo({ left: scrollX0, top: scrollY0, behavior: 'instant' });
@@ -648,9 +1002,38 @@ function pageProbe(opts) {
 }
 
 // ---------------------------------------------------------------------------
+// Runs in the page before any of its scripts (with --css-effect): notes the class and style attribute an element had
+// before a script changed it, as the page was parsed (first) and as it stood before the scroll pass (late). The CSS
+// effect probe puts these back for a moment, to see whether a declaration is the start state of something.
+// ---------------------------------------------------------------------------
+function stateRecorder() {
+  const first = new Map(), late = new Map();
+  let marked = false;
+  const note = (records) => {
+    for (const m of records) {
+      for (const map of marked ? [first, late] : [first]) {
+        let was = map.get(m.target);
+        if (!was) map.set(m.target, was = {});
+        if (!(m.attributeName in was)) was[m.attributeName] = m.oldValue;
+      }
+    }
+  };
+  const mo = new MutationObserver(note);
+  mo.observe(document, { attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style'], subtree: true });
+  Object.defineProperty(window, '__renderCheckStates', { configurable: true, value: {
+    first, late,
+    mark: () => { note(mo.takeRecords()); marked = true; },
+    stop: () => { note(mo.takeRecords()); mo.disconnect(); },
+  } });
+}
+
+// ---------------------------------------------------------------------------
 // CSS effect probe (runs in the page): removes one declaration at a time and compares the computed
 // style of the elements its rule matches. A declaration whose removal changes nothing is redundant
 // at this width: another rule or the browser default already gives that value.
+// What is compared is the computed value (auto, 50 %, 1.5), not the pixels it comes to on this screen: `margin: 0 auto`
+// on a box as wide as the viewport and `height: auto` on an image that is not squeezed both come to the same pixels
+// as without them. A declaration without effect is tested again in the states the page went through (stateRecorder).
 // Status per declaration: effect | no-effect | unmatched (selector matches nothing) | inactive
 // (media or supports condition false) | unchecked (state or pseudo-element selector, container
 // query, transition and animation properties, over the cap).
@@ -723,6 +1106,23 @@ function cssEffectProbe(opts) {
 
   let tested = 0;
   const scratch = document.createElement('i').style;
+  const pick = (els) => (els.length > opts.sample ? Array.from({ length: opts.sample }, (_, i) => els[Math.floor(i * els.length / opts.sample)]) : els);
+  // The computed value of a property; the resolved value (pixels) only where the browser has no other.
+  const value = (map, cs, name) => { try { const v = map.getAll(name); if (v.length) return v.map(String).join(', '); } catch {} return cs.getPropertyValue(name); };
+  // Does the declaration change the computed style of one of these elements? It is removed, read and put back.
+  const changes = (st, saved, where, sample, prop, text) => {
+    const tmp = document.createElement('i').style;
+    tmp.cssText = text;
+    const longhands = tmp.length ? [...tmp] : [prop];
+    const read = () => sample.flatMap((e) => { const map = e.computedStyleMap(), cs = getComputedStyle(e); return longhands.map((l) => value(map, cs, l)); });
+    const before = read();
+    st.removeProperty(prop);
+    const after = read();
+    st.cssText = saved; // restores value, priority and order
+    if (st.cssText !== saved) out.altered.push(where);
+    return before.some((v, i) => v !== after[i]);
+  };
+  const again = []; // declarations without effect or without a match: tested once more in the earlier states of the page
   const styleRule = (rule, sheet, key, ctx, selector) => {
     const st = rule.style;
     const saved = st.cssText;
@@ -738,28 +1138,20 @@ function cssEffectProbe(opts) {
       if (els && !els.length) fixed = 'unmatched';
     }
     // Every matched element up to the limit; beyond it an even spread, so the first elements in the document do not decide alone.
-    let sample = els || [];
-    if (sample.length > opts.sample) { const step = sample.length / opts.sample; sample = Array.from({ length: opts.sample }, (_, i) => sample[Math.floor(i * step)]); }
+    const sample = pick(els || []);
     for (const { prop, text } of decls) {
       let status = fixed;
       if (!status && SKIP_PROP.test(prop)) status = 'unchecked';
       if (!status && tested >= opts.cap) { status = 'unchecked'; out.capped = true; }
       if (!status) {
         tested++;
-        const tmp = document.createElement('i').style;
-        tmp.cssText = text;
-        const longhands = tmp.length ? [...tmp] : [prop];
-        const read = () => sample.flatMap((e) => { const cs = getComputedStyle(e); return longhands.map((l) => cs.getPropertyValue(l)); });
-        const before = read();
-        st.removeProperty(prop);
-        const after = read();
-        st.cssText = saved; // restores value, priority and order
-        if (st.cssText !== saved) out.altered.push(`${sheet} › ${selector}`);
-        status = before.some((v, i) => v !== after[i]) ? 'effect' : 'no-effect';
+        status = changes(st, saved, `${sheet} › ${selector}`, sample, prop, text) ? 'effect' : 'no-effect';
       }
       const twins = (places.get(`${selector}|${text}`) || []);
       const dup = twins.length > 1 ? [...new Set(twins.filter((x) => x !== sheet))].slice(0, 2).join(', ') || 'this stylesheet' : '';
-      out.decls.push({ key: `${key}|${prop}`, sheet, selector, text, status, n: els ? els.length : 0, sampled: sample.length, dup });
+      const entry = { key: `${key}|${prop}`, sheet, selector, text, status, n: els ? els.length : 0, sampled: sample.length, dup };
+      out.decls.push(entry);
+      if ((status === 'no-effect' || status === 'unmatched') && !SKIP_PROP.test(prop)) again.push({ entry, st, saved, prop, text });
     }
   };
   const mediaOn = (media) => !media || !media.mediaText || matchMedia(media.mediaText).matches;
@@ -793,6 +1185,43 @@ function cssEffectProbe(opts) {
     try { rules = sh.cssRules; } catch { out.unreadable.push(name); continue; }
     out.sheets.push(name);
     walk(rules, name, `${index}:${name}`, { active: mediaOn(sh.media), unchecked: false, parent: '' });
+  }
+  // A declaration can be the start state of something a script changes later: `.reveal { opacity: 0 }` under
+  // `.reveal.is-in { opacity: 1 }` has no effect once the page was scrolled through. So what had no effect, or no match,
+  // is tested again with the classes and inline styles the page had before, and counts as without effect only when it
+  // had none then either.
+  const states = window.__renderCheckStates;
+  const earlier = (values) => {
+    const undo = [];
+    for (const [el, was] of values) {
+      if (!el.isConnected) continue;
+      for (const name of Object.keys(was)) {
+        const now = el.getAttribute(name);
+        if (now === was[name]) continue;
+        undo.push([el, name, now]);
+        if (was[name] === null) el.removeAttribute(name); else el.setAttribute(name, was[name]);
+      }
+    }
+    if (!undo.length) return;
+    const matched = new Map(); // selector -> the elements it matches in this state
+    for (const c of again) {
+      const e = c.entry;
+      if (e.status === 'effect') continue;
+      if (!matched.has(e.selector)) { let els = []; try { els = [...document.querySelectorAll(e.selector)]; } catch {} matched.set(e.selector, els); }
+      const els = matched.get(e.selector);
+      if (!els.length) continue;
+      const sample = pick(els);
+      if (changes(c.st, c.saved, `${e.sheet} › ${e.selector}`, sample, c.prop, c.text)) e.status = 'effect';
+      else if (e.status === 'unmatched') { e.status = 'no-effect'; e.n = els.length; e.sampled = sample.length; }
+    }
+    for (const [el, name, now] of undo.reverse()) { if (now === null) el.removeAttribute(name); else el.setAttribute(name, now); }
+  };
+  if (states && again.length) {
+    states.stop(); // what the probe changes from here on is no state of the page
+    const root = (el) => el === document.documentElement || el === document.body;
+    earlier(states.late); // as it was loaded, before the scroll pass
+    earlier(new Map([...states.first].filter(([el]) => !root(el)))); // as it was parsed, with the classes scripts gave html and body
+    if ([...states.first.keys()].some(root)) earlier(states.first); // as it was parsed
   }
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== freeze);
   return out;
@@ -935,7 +1364,7 @@ function shiftRecorder() {
   }).observe({ type: 'layout-shift', buffered: true });
 }
 
-async function checkLayoutShift(cdp, url, width, timeout) {
+async function checkLayoutShift(cdp, url, width, timeout, colorScheme) {
   const findings = [];
   const add = (severity, selector, detail) => findings.push({ width, check: 'layout-shift', severity, selector, detail });
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -953,6 +1382,7 @@ async function checkLayoutShift(cdp, url, width, timeout) {
     const mobile = width < 768;
     await s('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile });
     if (mobile) { await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await s('Emulation.setCPUThrottlingRate', { rate: 4 }); }
+    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }] });
     await s('Network.setCacheDisabled', { cacheDisabled: true });
     await s('Network.emulateNetworkConditions', SLOW_4G);
     await s('Page.addScriptToEvaluateOnNewDocument', { source: `(${shiftRecorder})()` });
@@ -1046,9 +1476,13 @@ async function checkWidth(cdp, url, width, args, outDir) {
   try {
     await Promise.all(['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable', 'DOM.enable', 'CSS.enable'].map((m) => s(m)));
     const mobile = width < 768;
-    await s('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile });
+    const viewH = mobile ? 844 : 900;
+    await s('Emulation.setDeviceMetricsOverride', { width, height: viewH, deviceScaleFactor: 1, mobile });
     if (mobile) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    if (args.reducedMotion) await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    // The color scheme is set and not left to the machine the check runs on: a page with a dark variant would be measured
+    // in the one the operating system happens to ask for.
+    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: args.colorScheme }, ...(args.reducedMotion ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [])] });
+    if (args.cssEffect) await s('Page.addScriptToEvaluateOnNewDocument', { source: `(${stateRecorder})()` });
     const nav = await s('Page.navigate', { url }, args.timeout * 1000).catch((e) => { if (!e.timedOut) throw e; return null; });
     if (!nav) {
       // A server that takes the connection and never answers. The widths after this one would only wait as long again.
@@ -1074,6 +1508,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
     }
     if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}${to}; what was measured is the error page`);
     await cdp.wait(args.wait);
+    if (args.cssEffect) await s('Runtime.evaluate', { expression: 'window.__renderCheckStates && window.__renderCheckStates.mark()' });
     // Scroll through once so lazy content loads, then back to the top.
     const scroll = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${scrollThrough})()` });
     const reveal = scroll.result?.value || { revealed: [], stuck: [] };
@@ -1089,7 +1524,8 @@ async function checkWidth(cdp, url, width, args, outDir) {
       if (p.overflow.length > 15) add('reflow', 'error', '…', `${p.overflow.length - 15} more outermost offenders`);
     }
 
-    // 2. Contrast via CSS.getBackgroundColors, the method DevTools uses.
+    // 2. Contrast. The background comes from CSS.getBackgroundColors, the method DevTools uses, or from the paint
+    // stack the probe read. Where neither can know what is drawn, the colors are read from the pixels (samplePixels).
     if (p.text.length) {
       const { root } = await s('DOM.getDocument', { depth: 0 });
       const { nodeIds } = await s('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-rc-i]' });
@@ -1100,46 +1536,94 @@ async function checkWidth(cdp, url, width, args, outDir) {
         const bg = await s('CSS.getBackgroundColors', { nodeId }).catch(() => ({}));
         byIdx.set(Number(attributes[k + 1]), bg);
       }));
-      await s('Runtime.evaluate', { expression: `document.querySelectorAll('[data-rc-i]').forEach(e => e.removeAttribute('data-rc-i'))` });
       const strings = new Set();
       for (const t of p.text) { strings.add(t.color); for (const c of [...(byIdx.get(t.i)?.backgroundColors || []), ...(t.layers || []).flat()]) strings.add(c); }
       const list = [...strings];
       const conv = (await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ convert: list })})`, returnByValue: true })).result.value;
       const C = new Map(list.map((str, i) => [str, conv[i]]));
       const white = { r: 255, g: 255, b: 255, a: 1 };
+      const fsz = (px) => `${Math.round(px * 10) / 10}px`;
+      // First what the styles say about each text, and which texts need the pixels.
+      const plans = [];
+      for (const t of p.text) {
+        const large = isLarge(t.fontSize, t.fontWeight);
+        const plan = { t, need: minRatio(large, args.level), desc: `${fsz(t.fontSize)} ${t.fontWeight}${large ? ', large' : ''}`, text: C.get(t.color) };
+        plans.push(plan);
+        if (t.behind) continue;
+        // Styles cannot say what reaches the screen here.
+        plan.strong = t.fx ? `${t.fx} on the text or an ancestor` : t.complex ? 'a filter, a blend mode or a see-through layer behind the text' : t.why;
+        if (!plan.strong) {
+          // CDP colors: one is a flat background, several are gradient stops. When CDP gives up (it does for text
+          // next to overlapping inline children), the paint-stack colors from the probe stand in.
+          const bgs = byIdx.get(t.i)?.backgroundColors;
+          const cdp = bgs && bgs.length ? bgs.map((b) => over(C.get(b), white)) : null;
+          let stack = null;
+          if (t.layers) {
+            stack = [white];
+            for (const stops of [...t.layers].reverse()) {
+              const next = new Map();
+              for (const b of stack) for (const c of stops) { const m = over(C.get(c), b); next.set(hex(m), m); }
+              stack = [...next.values()].slice(0, 64);
+            }
+          }
+          // CDP ignores background-size, so a gradient underline would count as the background: use the probe there too.
+          const backs = cdp && !(t.partial && stack) ? cdp : stack;
+          if (!backs) continue;
+          plan.pairs = backs.map((bg) => { const fg = over(plan.text, bg); return { fg, bg, r: ratio(fg, bg) }; });
+          plan.worst = plan.pairs.reduce((x, y) => (y.r < x.r ? y : x));
+          // A gradient whose stops do not agree, or that runs from lighter than the text to darker: somewhere on it the
+          // text may fail although a stop passes. And where the browser and the paint stack name different colors, one
+          // of them misses a layer. The pixels settle both.
+          const passes = plan.pairs.some((x) => x.r >= plan.need);
+          const crosses = plan.pairs.some((x) => luminance(x.fg) > luminance(x.bg)) && plan.pairs.some((x) => luminance(x.fg) < luminance(x.bg));
+          if (plan.pairs.length > 1 && passes && (plan.worst.r < plan.need || crosses)) plan.weak = 'a gradient behind the text';
+          else if (cdp && stack && !t.partial && !sameColors(cdp, stack)) plan.weak = 'the layers behind the text are ambiguous';
+        }
+        if (plan.strong || plan.weak) plan.whyNot = t.above ? 'something else is drawn over the text at this spot' : t.animated ? 'what lies behind the text moves' : null;
+      }
+      const wanted = plans.filter((x) => (x.strong || x.weak) && !x.whyNot);
+      const seenOnPixels = wanted.length ? await samplePixels(s, wanted, viewH) : new Map();
+      await s('Runtime.evaluate', { expression: `document.querySelectorAll('[data-rc-i]').forEach(e => e.removeAttribute('data-rc-i'))` });
+
       const seenPair = new Set();
       const manualBySource = new Map(); // one manual finding per image source, not per text element
-      const fsz = (px) => `${Math.round(px * 10) / 10}px`;
-      for (const t of p.text) {
-        const bgs = byIdx.get(t.i)?.backgroundColors;
-        const large = isLarge(t.fontSize, t.fontWeight);
-        const need = minRatio(large, args.level);
-        const desc = `${fsz(t.fontSize)} ${t.fontWeight}${large ? ', large' : ''}`;
+      const unmeasured = new Map(); // and one per reason why a text could not be measured
+      for (const { t, need, desc, strong, weak, whyNot, pairs, worst } of plans) {
         if (t.behind) {
           const m = manualBySource.get(t.behind) || { first: t, count: 0, need: 0 };
           m.count++; m.need = Math.max(m.need, need);
           manualBySource.set(t.behind, m);
           continue;
         }
-        // CDP colors first: one is a flat background, several are gradient stops. When CDP gives up
-        // (it does for text next to overlapping inline children), use the paint-stack colors from the probe.
-        let backs = null;
-        // CDP ignores background-size, so a gradient underline would count as the background: use the probe there too.
-        if (bgs && bgs.length && !(t.partial && t.layers)) backs = bgs.map((b) => over(C.get(b), white));
-        else if (t.layers) {
-          backs = [white];
-          for (const stops of [...t.layers].reverse()) {
-            const next = new Map();
-            for (const b of backs) for (const c of stops) { const m = over(C.get(c), b); next.set(hex(m), m); }
-            backs = [...next.values()].slice(0, 64);
+        const m = seenOnPixels.get(t.i);
+        if (m && m.kind !== 'late') {
+          const why = strong || weak;
+          if (m.kind === 'covered') {
+            // Hidden, clipped or covered where it is: a closed accordion as well as a panel drawn over the text.
+            const u = unmeasured.get('covered') || { first: t, count: 0, need: 0, covered: true };
+            u.count++; u.need = Math.max(u.need, need);
+            unmeasured.set('covered', u);
+          } else if (m.kind === 'mixed') add('contrast', 'manual', t.selector, `the background changes behind "${t.text}": ${Math.round(m.share * 100)} % of the text is below ${need}:1, lowest ${fmtRatio(m.worst.r)} (${hex(m.worst.fg)} on ${hex(m.worst.bg)}); measured on the rendered pixels (${why}), check where the text sits (${desc})`);
+          else if (m.kind === 'pair') {
+            const key = `${t.selector}|${hex(m.fg)}|${hex(m.bg)}`;
+            if (seenPair.has(key)) continue;
+            seenPair.add(key);
+            add('contrast', 'error', t.selector, `${fmtRatio(m.r)} ${hex(m.fg)} on ${hex(m.bg)}${m.varied ? ' (lowest spot, all of the text is below)' : ''}, needs ${need}:1 (${desc}) "${t.text}"; measured on the rendered pixels (${why})`, { ratio: Math.round(m.r * 100) / 100, fg: hex(m.fg), bg: hex(m.bg), measured: 'pixels' });
           }
+          continue;
         }
-        if (!backs) {
+        if (strong) {
+          const not = whyNot || (m ? `more than ${SAMPLE_WINDOWS} screens of such text at this width` : 'its place on the screen could not be read');
+          const k = `${strong}|${not}`;
+          const u = unmeasured.get(k) || { first: t, count: 0, need: 0, why: strong, whyNot: not };
+          u.count++; u.need = Math.max(u.need, need);
+          unmeasured.set(k, u);
+          continue;
+        }
+        if (!pairs) {
           add('contrast', 'manual', t.selector, `background not measurable (filter, blend mode or complex stacking) behind "${t.text}"; sample the worst spot with contrast.mjs (${desc}, needs ${need}:1)`);
           continue;
         }
-        const pairs = backs.map((bg) => { const fg = over(C.get(t.color), bg); return { fg, bg, r: ratio(fg, bg) }; });
-        const worst = pairs.reduce((x, y) => (y.r < x.r ? y : x));
         if (worst.r >= need) continue;
         if (pairs.length > 1 && pairs.some((x) => x.r >= need)) {
           add('contrast', 'manual', t.selector, `gradient behind "${t.text}" (stops ${pairs.map((x) => `${hex(x.bg)} ${fmtRatio(x.r)}`).join(', ')}); check where the text sits (${desc}, needs ${need}:1)`);
@@ -1152,6 +1636,10 @@ async function checkWidth(cdp, url, width, args, outDir) {
       }
       for (const [source, m] of manualBySource) {
         add('contrast', 'manual', m.first.selector, `${source}: ${m.count} text element(s) over it, first "${m.first.text}"; sample the lightest and darkest spot behind the text with contrast.mjs (needs up to ${m.need}:1)`);
+      }
+      for (const u of unmeasured.values()) {
+        if (u.covered) add('contrast', 'manual', u.first.selector, `${u.count} text element(s) do not reach the screen where they are, first "${u.first.text}": hidden, clipped, off to the side, or something is drawn over them; not measured, check that this is meant`);
+        else add('contrast', 'manual', u.first.selector, `${u.why}: ${u.count} text element(s) not measured (${u.whyNot}), first "${u.first.text}"; read the text color and the background from a screenshot and check them with contrast.mjs (needs up to ${u.need}:1)`);
       }
     }
 
@@ -1377,7 +1865,7 @@ const cssEffectLines = (c) => [
   `css-effect: ${c.noEffect} without effect, ${c.unmatched} rule(s) without a match, ${c.unchecked} declaration(s) not judged (states, pseudo-elements, container rules, inactive media, transitions)${c.capped ? `; stopped at ${CSS_EFFECT_CAP} declarations per width` : ''}`,
 ];
 function textReport(meta, findings) {
-  const lines = [`render-check ${meta.url}`, `${meta.browser}, level ${meta.level.toUpperCase()}, reduced motion ${meta.reducedMotion ? 'emulated' : 'off'}`, ''];
+  const lines = [`render-check ${meta.url}`, `${meta.browser}, level ${meta.level.toUpperCase()}, color scheme ${meta.colorScheme}, reduced motion ${meta.reducedMotion ? 'emulated' : 'off'}`, ''];
   if (meta.finalUrl) lines.splice(1, 0, `redirected to ${meta.finalUrl}`);
   for (const g of grouped(findings, meta.widths, meta.notMeasured)) {
     lines.push(`${g.width} px${g.checks.length ? '' : `  ${emptyNote(g)}`}`);
@@ -1396,7 +1884,7 @@ function textReport(meta, findings) {
 function mdReport(meta, findings) {
   const c = countBy(findings);
   const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
-  const l = [`# Render check: ${meta.url}`, '', `- Date: ${meta.date}`, `- Browser: ${meta.browser}`, `- Widths: ${meta.widths.join(', ')} px`, `- Contrast level: ${meta.level.toUpperCase()}`, `- Reduced motion: ${meta.reducedMotion ? 'emulated (prefers-reduced-motion: reduce)' : 'off'}`, `- Result: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s)`, '',
+  const l = [`# Render check: ${meta.url}`, '', `- Date: ${meta.date}`, `- Browser: ${meta.browser}`, `- Widths: ${meta.widths.join(', ')} px`, `- Contrast level: ${meta.level.toUpperCase()}`, `- Color scheme: ${meta.colorScheme} (prefers-color-scheme)`, `- Reduced motion: ${meta.reducedMotion ? 'emulated (prefers-reduced-motion: reduce)' : 'off'}`, `- Result: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s)`, '',
     'Automated checks only. Keyboard, screen reader, zoom and text spacing still need a person (`site-accessibility`).', ''];
   if (meta.finalUrl) l.splice(2, 0, `- Redirected to: ${meta.finalUrl}`);
   for (const g of grouped(findings, meta.widths, meta.notMeasured)) {
@@ -1440,14 +1928,20 @@ async function main() {
     const wide = args.widths.filter((w) => w >= 1024);
     args.styleWidth = wide.length ? wide.reduce((a, b) => (Math.abs(b - 1280) < Math.abs(a - 1280) ? b : a)) : null;
   }
+  // --out names the folder and the run writes into it, also over an older report. The default folder is a new one.
   let outDir = null;
-  if (args.out) outDir = path.resolve(args.out);
-  else if (args.out === undefined) { const data = findDataFolder(process.cwd()); if (data) outDir = path.join(data, 'reports', `${today()}-${slugFor(args.url)}-render`); }
-  if (outDir) fs.mkdirSync(outDir, { recursive: true });
+  if (args.out) { outDir = path.resolve(args.out); fs.mkdirSync(outDir, { recursive: true }); }
+  else if (args.out === undefined) {
+    const data = findDataFolder(process.cwd());
+    if (data) {
+      outDir = freshFolder(path.join(data, 'reports', `${today()}-${slugFor(args.url)}-render`));
+      ownFolder = outDir;
+    }
+  }
 
   let chrome;
   try { chrome = await launchChrome(bin); } catch (e) { if (stopping) return; process.stderr.write(`render-check: ${e.message}\n`); process.exit(2); }
-  const meta = { url: args.url, browser: chrome.info.Browser || 'Chrome', level: args.level, reducedMotion: args.reducedMotion, widths: args.widths, date: today(), outDir };
+  const meta = { url: printable(args.url), browser: chrome.info.Browser || 'Chrome', level: args.level, colorScheme: args.colorScheme, reducedMotion: args.reducedMotion, widths: args.widths, date: today(), outDir };
   let cdp;
   const all = [];
   if (args.cssEffect) args.cssEffectRuns = [];
@@ -1461,7 +1955,7 @@ async function main() {
     for (const [i, w] of args.widths.entries()) {
       const fw = await checkWidth(cdp, args.url, w, args, outDir);
       const blocked = fw.length === 1 && fw[0].check === 'load' && fw[0].severity === 'error';
-      if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w, args.timeout));
+      if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w, args.timeout, args.colorScheme));
       for (const f of fw) {
         // The same finding at several widths is reported once, at the first width, with alsoAt.
         // Sizes change with fluid type, so they don't make it a new finding.
@@ -1488,6 +1982,7 @@ async function main() {
   try { cdp.close(); } catch {}
   await chrome.cleanup();
   if (stopping) return;
+  if (args.finalUrl) args.finalUrl = printable(args.finalUrl);
   meta.finalUrl = args.finalUrl;
   meta.notMeasured = args.notMeasured;
 
@@ -1500,17 +1995,20 @@ async function main() {
   const cssEffect = args.cssEffect ? cssEffectFindings(args.cssEffectRuns, args.cssEffect) : null;
   if (cssEffect) { all.push(...cssEffect.findings); meta.cssEffect = cssEffect.summary; }
   const counts = countBy(all);
-  if (outDir) fs.writeFileSync(path.join(outDir, 'report.md'), mdReport(meta, all));
+  const cut = withoutLogin(args.url);
+  if (outDir) fs.writeFileSync(path.join(outDir, 'report.md'), cut(mdReport(meta, all)));
   let report;
   if (args.format === 'json') {
-    report = JSON.stringify({ tool: 'render-check', version: VERSION, url: args.url, finalUrl: args.finalUrl, browser: meta.browser, level: args.level, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, findings: all }, null, 2) + '\n';
+    report = JSON.stringify({ tool: 'render-check', version: VERSION, url: meta.url, finalUrl: args.finalUrl, browser: meta.browser, level: args.level, colorScheme: args.colorScheme, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, findings: all }, null, 2) + '\n';
   } else report = textReport(meta, all);
+  report = cut(report);
   // The exit waits for the write: to a pipe it is asynchronous, and process.exit() right after it cuts a long report off
-  // at the size of the pipe buffer (64 KiB). A reader that closed the pipe early (| head -1) ends the run quietly.
+  // at the size of the pipe buffer (64 KiB). A reader that closed the pipe early (| head -1) ends the run quietly: the
+  // write then fails with EPIPE, on macOS at times with ENOTCONN or ECONNRESET (the pipe is a socket there).
   process.exitCode = counts.error ? 1 : 0;
   process.stdout.on('error', () => {}); // reported by the callback
   process.stdout.write(report, (e) => {
-    if (e && e.code !== 'EPIPE') { process.exitCode = 2; process.stderr.write(`render-check: the report could not be written: ${e.message}\n`); }
+    if (e && !['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(e.code)) { process.exitCode = 2; process.stderr.write(`render-check: the report could not be written: ${e.message}\n`); }
     process.exit();
   });
 }

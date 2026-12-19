@@ -1,0 +1,8 @@
+/* Each rule takes the outline away, and nothing in this file draws a focus style: a second removal is no replacement. */
+.btn:focus { outline: none; box-shadow: none; }
+input:focus { outline: 0; border: 0; }
+a:focus { outline: none; text-decoration: none; }
+*:focus { outline-width: 0; }
+.tile:focus { outline-color: transparent; }
+button { outline: none; }
+.card:focus-within { box-shadow: none; }

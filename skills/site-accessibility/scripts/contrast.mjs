@@ -579,7 +579,8 @@ export { parseColor, channel, luminance, ratio };
 const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const isMain = Boolean(process.argv[1]) && realPath(fileURLToPath(import.meta.url)) === realPath(process.argv[1]);
 if (isMain) {
-  // A reader that closes early (| head) is not an error.
-  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
+  // A reader that closes early (| head) is not an error. The write then fails with EPIPE, on macOS at times with
+  // ENOTCONN or ECONNRESET, because the pipe to another process is a socket there.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (!['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(e.code)) throw e; });
   main();
 }

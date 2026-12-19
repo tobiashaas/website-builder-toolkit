@@ -54,7 +54,7 @@ In `site-design`, a new piece is built from the confirmed skeleton first; then t
 - a code project (static site, app, theme): `website-builder/` in the repository root;
 - a WordPress site edited through a builder (Etch, Bricks): a local working folder per site, for example `<workspace>/projects/<site>/website-builder/`, because the site itself has no local repository. Sessions for that site start in `<workspace>/projects/<site>/`, so that every skill and script finds `website-builder/`.
 
-Note the address the pages are served at, and whether that is the live site, a staging copy or a local server. The checks run against it.
+Note the address the pages are served at, and whether that is the live site, a staging copy or a local server. The checks run against it. Where the address asks for a login (HTTP Basic auth), note that it does and never the login: the user gives it for the run, as `https://user:password@host/`, and the scripts keep it out of their reports.
 
 **G. Out of scope** for this run (for example SEO texts, legal pages, images). Recorded so no skill drifts into it.
 
@@ -75,9 +75,11 @@ website-builder/
   handoff/<page>.md               design tool to code (site-handoff)
   reports/<date>-<page>.md        verification report (site-verify), <date>-<page>-a11y.md (site-accessibility)
   reports/<date>-<slug>-render/   report and screenshots of render-check
-  reports/<date>-seo/             report of seo-check
+  reports/<date>-<slug>-seo/      report of seo-check for one page; <date>-seo/ for several
   screenshots/<date>-<page>/      other evidence at real size; keep out of git
 ```
+
+Nothing in `structure/`, `audits/` and `reports/` is replaced. A second file or folder with the same name gets `-02` behind it, a third `-03`: the state before a fix stays next to the state after it. The scripts name their folders this way themselves.
 
 `setup.md`:
 

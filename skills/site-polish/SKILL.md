@@ -60,6 +60,12 @@ Demo content is chosen, mostly unnoticed, so that the design looks good. Before 
 | One far larger than the rest | a 2,000-character text among short ones | rows stretched to the tallest item |
 | Odd image | 4000 × 200 px, 200 × 4000 px, a transparent logo | distortion; fix: `object-fit: cover` and a fixed `aspect-ratio` |
 
+Test entries in the real data source are entries on the site. Where the setup names a staging or local copy, create them there. On the live site:
+
+- Ask the user first, and say how many entries you will create and where.
+- Give every test entry the same mark at the start of its title (`zz-test`), so that a search finds all of them.
+- Delete them when the check is done, and search for the mark once more: no result. The report names what was created and says that it is gone.
+
 For every long text decide: wrap (names and titles the reader needs in full), cut at the end with a way to read the rest (secondary text), or clamp to a number of lines (previews in cards). Never cut numbers, prices or dates. `render-check --long-content` tests the long word on the rendered page; the other rows need the real data source.
 
 Skeletons reserve the size of the expected content without clipping it, so nothing jumps when it arrives. A shimmer runs only under `prefers-reduced-motion: no-preference` and ends with the loading. The placeholders are `aria-hidden="true"` and `inert`; one `role="status"` element per loading area, outside them and in the page from the start, says once that it is loading.

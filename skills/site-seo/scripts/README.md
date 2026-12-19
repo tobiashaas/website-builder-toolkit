@@ -28,7 +28,11 @@ node <skills>/site-seo/scripts/seo-check.mjs --from-inventory website-builder/st
 | `--no-out` | flag | | write no files, even inside a project |
 | `--user-agent` | string | `website-builder-toolkit-seo/0.1 (+https://github.com/tobiashaas/website-builder-toolkit)` | request header; `robots.txt` groups are matched against its first token |
 
-Without `--out`, files go to `website-builder/reports/<YYYY-MM-DD>-seo/` when a `website-builder/` folder exists in the current directory or a parent; otherwise only stdout is written.
+Without `--out`, files go to a new folder in `website-builder/reports/` when a `website-builder/` folder exists in the current directory or a parent; otherwise only stdout is written. One URL on the command line gets `<YYYY-MM-DD>-<slug>-seo/` (the slug is host and path of the page, as in `render-check`); several URLs and `--from-inventory` get `<YYYY-MM-DD>-seo/`.
+
+A run never writes into the folder of an earlier one. When the name is taken it writes `…-seo-02/`, then `…-seo-03/`. The path is in the last line on stderr and `outDir` in the JSON. With `--out` the folder is your choice and the run writes into it, over an older report.
+
+A staging copy behind HTTP Basic auth is read when the address carries the login (`https://user:password@staging.example.com/`). The login is sent as a header to that origin only, so not after a redirect to another host, and it is in no output and no file. An address that is turned down (`not an http(s) URL`) is not repeated in the error line when it has an `@` in it, because it may hold a login.
 
 URLs that `robots.txt` disallows are not requested; they get a `robots-txt` finding. Redirects are followed (up to 10 hops) and checked at their target.
 
@@ -40,7 +44,7 @@ URLs that `robots.txt` disallows are not requested; they get a `robots-txt` find
 | | `redirect` | info | the URL redirects; chain listed |
 | | `robots-txt` | warn | disallowed by `robots.txt`, not fetched |
 | | `noindex`, `nofollow` | warn | meta `robots`/`googlebot` or `X-Robots-Tag` |
-| | `canonical-target` | error | canonical points to a checked page that is not 200, redirects or is noindex |
+| | `canonical-target` | error | canonical points to a checked URL that redirects, is blocked by `robots.txt`, could not be loaded, does not answer 200 or is noindex. A URL that another checked URL redirects to is not a redirect itself |
 | | `not-html` | warn | content type is not HTML |
 | Head | `missing-title` | error | no or empty `<title>` |
 | | `multiple-title` | warn | |
@@ -61,14 +65,14 @@ URLs that `robots.txt` disallows are not requested; they get a `robots-txt` find
 | Headings | `heading-skip`, `empty-heading` | warn | e.g. h2 followed by h4 |
 | Images | `image-alt` | error | `img` without `alt` attribute (`alt=""` is fine) |
 | | `image-dimensions`, `image-filename` | info | no `width`/`height`; file name of 8+ characters without a word (`IMG_2024…`, hashes) |
-| Links | `empty-anchor` | error | no text, image alt, `aria-label` or `title` |
+| Links | `empty-anchor` | error | no text, image alt, `aria-label`, `aria-labelledby`, `title`, and no svg inside that has an `aria-label` or a `<title>` (an svg with `aria-hidden="true"` names nothing) |
 | | `generic-anchor` | warn | "hier", "mehr", "weiterlesen", "mehr erfahren", "click here", "read more" and similar, unless `aria-label` says more |
 | | `internal-nofollow`, `insecure-link` | warn | `rel=nofollow` on internal links; `http://` links from an `https` page |
 | Structured data | `jsonld-syntax` | error | a `application/ld+json` block is not valid JSON (block index given) |
 | | `jsonld-required` | error | a required property for the type is missing |
 | | `jsonld-recommended` | info | recommended properties missing |
 | | `jsonld-faq-eligibility` | info | FAQ rich results are retired; structure checked only |
-| Consistency | `jsonld-not-visible` | error | FAQ questions and answers, product name and price, `aggregateRating` values, event start date, job title or breadcrumb names are not in the visible text |
+| Consistency | `jsonld-not-visible` | error | FAQ questions and answers, product name and price, `aggregateRating` values, event start date, job title or breadcrumb names are not in the visible text. A breadcrumb entry that is an icon counts with its `aria-label`, image alt or svg title |
 | | `nap-mismatch` | warn | name, phone, street or postal code in Organization/LocalBusiness JSON-LD or in footer/`<address>`/`tel:` text differs from the brand profile; both values are given |
 
 Findings with `info` are notes, not defects.
@@ -111,13 +115,15 @@ Exit codes: `0` when no finding has severity `error`; `1` when at least one does
 node scripts/test/run.mjs
 ```
 
-Serves `scripts/test/fixtures/site/` on a random local port and checks the CLI against `fixtures/brand.md`: a clean page with no errors or warnings, a page without title, description and H1, two pages with the same title, a JSON-LD syntax error in block 2, a LocalBusiness subtype without name and address, an FAQPage with a question that is not on the page, a Product whose price is not on the page, a valid BreadcrumbList, an hreflang pair without return link, generic and empty anchors, a footer phone and street that differ from the brand profile, an Event and JobPosting, a `robots.txt` disallow, a redirect, a 404, the data-folder defaults and `--from-inventory`.
+Serves `scripts/test/fixtures/site/` on a random local port and checks the CLI against `fixtures/brand.md`: a clean page with no errors or warnings, a page without title, description and H1, two pages with the same title, a JSON-LD syntax error in block 2, a LocalBusiness subtype without name and address, an FAQPage with a question that is not on the page, a Product whose price is not on the page, a valid BreadcrumbList, an hreflang pair without return link, generic and empty anchors, a footer phone and street that differ from the brand profile, an Event and JobPosting, a `robots.txt` disallow, a redirect, a 404, the data-folder defaults and `--from-inventory`. A second set of pages holds structured data that is on the page in a form that is easy to miss, each next to one claim that is not there: a price after an article number, a name split by a soft hyphen, dates as a range and in Spanish, a breadcrumb of icons, links named by an svg, and canonical targets behind a redirect in every order of the URLs.
 
 ## Known limitations
 
 - HTML is parsed with tolerant regular expressions, not a DOM. Content rendered by JavaScript, including JSON-LD injected by scripts, is not seen.
 - "Visible text" is all body text outside `script`, `style`, `template` and `noscript`; text hidden with CSS still counts, so the visibility check catches markup without any text on the page, not text that is styled away.
-- Long FAQ answers count as visible when 80 % of their word trigrams appear on the page; prices and ratings match as numbers in both `1,234.56` and `1.234,56` notation; dates match common German and English day-month forms.
+- Long FAQ answers count as visible when 80 % of their word trigrams appear on the page. Text is read twice, with inline elements (`span`, `strong`, `wbr`, …) as a gap and as none, and a claim counts when one reading has it.
+- Prices and ratings match as numbers in both `1,234.56` and `1.234,56` notation. Numbers that stand next to each other are read one by one, and a space joins them only as a thousands separator (`1 234,56`). A price whose cents sit in their own element without a separator (`49` and `99`) is not found.
+- The event date is the day of `startDate`: numeric (`5.12.`, `05.12.2026`, `12/5/26`, `2026-12-05`), with the month as a word, as the start of a range (`5.–7. Dezember`, `December 5–7`) and as `12月5日`. Month names are German and English, plus the language in the `lang` attribute of the page where the Node runtime has its locale data. The year is not compared.
 - Rich-result eligibility also depends on policies, image sizes and site quality that a static check cannot see. Use Google's Rich Results Test for a final check.
 - The name check accepts a JSON-LD name that contains the brand name or the reverse, ignoring legal forms (GmbH, AG, …). Street and postal-code patterns target German-style addresses.
 - Duplicate and hreflang checks only cover the pages in the run.

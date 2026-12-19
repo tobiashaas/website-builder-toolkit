@@ -30,13 +30,16 @@ const THRESHOLDS = {
 // ---------------------------------------------------------------------------
 // Word lists (regex fragments, matched with Unicode word boundaries, case-insensitive)
 // ---------------------------------------------------------------------------
+// A word that is hype in one sentence and a plain fact in another (seamless gutters, unlocked phones, the cutting edge
+// of a blade, nahtlose Stahlrohre, die optimale Lagertemperatur) is in a soft list: a warning to look at, no error.
 const LISTS = {
-  hypeEn: ['supercharg(?:e|es|ed|ing)', 'seamless(?:ly)?', 'unlock(?:s|ed|ing)?', 'revolutioni[sz](?:e|es|ed|ing)',
-    'game[- ]?chang(?:er|ers|ing)', 'next[- ]level', 'cutting[- ]edge', 'world[- ]class'],
-  softHypeEn: ['elevat(?:e|es|ed|ing)', 'empower(?:s|ed|ing|ment)?', 'leverag(?:e|es|ed|ing)', 'robust(?:ly|ness)?'],
-  hypeDe: ['revolution(?:ä|ae)r\\p{L}*', 'nahtlos\\p{L}*', 'bahnbrechend\\p{L}*', 'einzigartig\\p{L}*', 'next[- ]level',
-    'perfekt(?:e|en|em|er|es)?', 'optimal(?:e|en|em|er|es)?'],
-  softHypeDe: ['innovativ\\p{L}*', 'ganzheitlich\\p{L}*', 'ma(?:ß|ss)geschneidert\\p{L}*'],
+  hypeEn: ['supercharg(?:e|es|ed|ing)', 'revolutioni[sz](?:e|es|ed|ing)',
+    'game[- ]?chang(?:er|ers|ing)', 'next[- ]level', 'cutting-edge', 'world[- ]class'],
+  softHypeEn: ['elevat(?:e|es|ed|ing)', 'empower(?:s|ed|ing|ment)?', 'leverag(?:e|es|ed|ing)', 'robust(?:ly|ness)?',
+    'seamless(?:ly)?', 'unlock(?:s|ed|ing)?', 'cutting edge'],
+  hypeDe: ['revolution(?:ä|ae)r\\p{L}*', 'bahnbrechend\\p{L}*', 'einzigartig\\p{L}*', 'next[- ]level',
+    'perfekt(?:e|en|em|er|es)?'],
+  softHypeDe: ['innovativ\\p{L}*', 'ganzheitlich\\p{L}*', 'ma(?:ß|ss)geschneidert\\p{L}*', 'nahtlos\\p{L}*', 'optimal(?:e|en|em|er|es)?'],
   aiPhraseEn: ["in today['’]s (?:fast[- ]paced|digital|ever[- ]changing) (?:world|landscape|age)", 'look no further',
     'dive (?:deep )?into', "whether you['’]re an?", 'unleash(?:es|ed|ing)? (?:the|your) (?:power|potential)',
     'harness(?:es|ed|ing)? the power', "it['’]s not just (?:a|an|about)", 'take (?:it|your \\p{L}+) to the next level'],
@@ -44,7 +47,7 @@ const LISTS = {
     'mehr als nur', 'nicht nur\\b[^.!?\\n]{1,80}?\\bsondern auch', 'auf das nächste level', 'lassen sie uns gemeinsam'],
   greeting: ['welcome back', 'willkommen zurück', 'hey there', 'hi there', 'hallo zusammen'],
   placeholder: ['lorem ipsum','john doe', 'jane doe', 'max mustermann', 'erika mustermann',
-    'firma xy', 'musterfirma', 'beispiel gmbh', 'acme(?: (?:inc|corp|gmbh))?\\.?'],
+    'firma xy', 'musterfirma', 'beispiel gmbh', 'acme (?:inc|corp|corporation|gmbh|ltd|llc|co)\\.?'],
 };
 
 // ---------------------------------------------------------------------------
@@ -116,7 +119,12 @@ const RULES = [
     fix: 'Show content at once; keep one entrance at most. When removing the animation, remove its start state (opacity: 0, the hiding class) too, or the content stays invisible.',
     detect: [{ scope: 'file', check: (f, env) => {
       const hits = [];
-      for (const m of f.raw.matchAll(/\sdata-(?:aos|sal|scroll-reveal|sr)\s*=|\swhileInView\s*=|\sdata-(?:w-id|settings)=["'][^"']*(?:_animation|animation)[^"']*["']/g)) hits.push(m.index + 1);
+      // Attributes are read where the file is markup: not in a sentence that names them, not in a comment, and in
+      // Markdown only in the code blocks that --md-code asks for.
+      const code = codeView(f);
+      for (const [a, b] of f.kind === 'markup' || f.kind === 'script' ? [[0, code.length]] : f.markupRanges) {
+        for (const m of code.slice(a, b).matchAll(/\sdata-(?:aos|sal|scroll-reveal|sr)\s*=|\swhileInView\s*=|\sdata-(?:w-id|settings)=["'][^"']*(?:_animation|animation)[^"']*["']/g)) hits.push(a + m.index + 1);
+      }
       for (const s of f.classSegs) for (const m of s.text.matchAll(/(?<![\w-])(?:wow|elementor-invisible|animate-on-scroll|reveal-on-scroll|scroll-reveal|aos-init)(?![\w-])/g)) hits.push(s.start + m.index);
       hits.sort((a, b) => a - b);
       return hits.length >= env.t.scrollReveal ? [{ index: hits[0], message: `${hits.length} elements animate in on scroll in this file.` }] : null; } }] },
@@ -275,7 +283,8 @@ const RULES = [
     message: 'Fonts loaded from Google servers (fonts.googleapis.com, fonts.gstatic.com).',
     fix: 'Host the font files on the site itself (woff2, @font-face). That saves the connections to two other servers before text can render, and the font can be preloaded.',
     detect: [
-      { scope: 'raw', re: /\bfonts\.(?:googleapis|gstatic)\.com\b/i },
+      // In markup and scripts the host counts as the start of a URL in an attribute or a string, not in a sentence that names it.
+      { scope: 'raw', re: /\bfonts\.(?:googleapis|gstatic)\.com\b/i, unless: (m, text, i) => !/["'`(=]\s*(?:https?:)?\/\/$/i.test(text.slice(Math.max(0, i - 16), i)) },
       { scope: 'css', re: /\bfonts\.(?:googleapis|gstatic)\.com\b/i },
     ] },
 
@@ -283,12 +292,14 @@ const RULES = [
   { id: 'copy/hype-word', severity: 'error',
     message: 'Hype word.',
     fix: 'Say what the product does, concretely: the task, the number, the result.',
+    listWith: ['copy/soft-hype-word'],
     detect: [
       { scope: 'text', joined: true, re: (env) => langRe(env, LISTS.hypeDe, LISTS.hypeEn) },
     ] },
   { id: 'copy/soft-hype-word', severity: 'warn',
     message: 'Inflated word that usually hides a missing specific.',
-    fix: 'Replace with the concrete claim (what changes, for whom, by how much) or delete.',
+    fix: 'Replace with the concrete claim (what changes, for whom, by how much) or delete. A word that is meant literally stays ("seamless gutters").',
+    listWith: ['copy/hype-word'],
     detect: [
       { scope: 'text', joined: true, re: (env) => langRe(env, LISTS.softHypeDe, LISTS.softHypeEn) },
     ] },
@@ -330,6 +341,8 @@ const RULES = [
     fix: 'Replace with real content from the brand profile or the user; never ship filler names or numbers.',
     detect: [
       { scope: 'text', joined: true, notCtx: ['placeholder'], re: wordRe(LISTS.placeholder) },
+      // Acme as a name. ACME in capitals without a company form is the certificate protocol, acme in small letters a word.
+      { scope: 'text', joined: true, notCtx: ['placeholder'], re: /(?<![\p{L}\p{N}])Acme(?![\p{L}\p{N}])(?!\.sh)/u },
       { scope: 'text', notCtx: ['placeholder'], re: /\[(?:X{1,3}|Y|N|Name|Company|Firma|Product|Produkt|Kunde|Client|City|Ort|Date|Datum|TBD|TODO|Insert[^\]\n]{0,30})\]/,
         unless: (m, s, i) => /(?:^|\n)\s*(?:[-*+]|\d+\.)\s*$/.test(s.slice(0, i)) },
       { scope: 'text', notCtx: ['placeholder'], re: /(?<![\d.,])123[.,]456(?!\d)|(?<![\w.-])[\w.-]+@example\.(?:com|org|net)\b/ },
@@ -458,10 +471,24 @@ const RULES = [
     fix: 'Keep the outline or add :focus-visible { outline: 2px solid <token>; outline-offset: 2px }.',
     detect: [
       { scope: 'block', check: (b, f) => {
-        const d = b.decls.find((x) => /^outline(-style)?$/.test(x.prop) && /^(?:none|0)\b/.test(x.value.trim()));
+        const d = b.decls.find(outlineGone);
         if (!d) return null;
-        if (b.decls.some((x) => /^(?:box-shadow|border(?:-color|-bottom)?|text-decoration)$/.test(x.prop))) return null;
-        return FOCUS_REPLACEMENT_RE.test(f.css) ? null : d.index; } },
+        const styles = f.focusStyles || (f.focusStyles = focusStylesOf(f));
+        const own = b.decls.some(focusStyle);
+        const prefix = b.ancestors.filter((a) => !a.startsWith('@')).join(' ');
+        const open = [];
+        for (const part of b.sel === '[style]' ? ['*'] : splitTop(b.sel, ',')) {
+          const full = `${prefix} ${part}`.trim().toLowerCase();
+          if (!full || outlineNotNeeded(full)) continue;
+          if (own && FOCUS_RE.test(dropNot(full))) continue; // the rule itself draws the replacement
+          // A removal on a link or a form control needs a focus style for it. For a class or an id it cannot be said
+          // what the element is, so any focus style in the file is taken as the replacement.
+          const keys = selKeys(full), strict = INTERACTIVE_RE.test(dropNot(full).split(/[\s>+~]+/).pop());
+          if (styles.some((st) => !st.size || !strict || relatedKeys(keys, st))) continue;
+          open.push(part.trim());
+        }
+        if (!open.length) return null;
+        return styles.length ? { index: d.index, message: `Focus outline removed on ${open.join(', ')}; the focus styles in this file are for other selectors.` } : d.index; } },
       { scope: 'class', check: (s) => {
         // With or without a variant: outline-none, focus:outline-none, focus-visible:outline-0.
         const m = /(?<![\w:-])(?:[^\s"'`:]+:)*!?outline-(?:none|hidden|0)(?![\w-])/.exec(s);
@@ -471,7 +498,7 @@ const RULES = [
   { id: 'a11y/zoom-disabled', severity: 'error',
     message: 'Pinch zoom disabled (user-scalable=no / maximum-scale=1).',
     fix: 'Use <meta name="viewport" content="width=device-width, initial-scale=1">.',
-    detect: [{ scope: 'raw', re: /user-scalable\s*=\s*(?:no|0)\b|maximum-scale\s*=\s*1(?:\.0+)?(?![\d.])/i }] },
+    detect: [{ scope: 'raw', re: /user-scalable\s*=\s*(?:no|0)\b|maximum-scale\s*=\s*1(?:\.0+)?(?![\d.])/i, unless: (m, text, i, f) => !inViewport(text, i, f) }] },
   { id: 'a11y/img-alt', severity: 'error',
     message: 'Image without alt text.',
     fix: 'Add alt describing the content, or alt="" if purely decorative.',
@@ -564,7 +591,75 @@ const LOADING_RE = /load|spin|skeleton|progress|busy|pending|shimmer|placeholder
 const TIME_RE = /^-?\d*\.?\d+m?s$/;
 const EASING_RE = /^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end|cubic-bezier\(.*\)|steps\(.*\)|linear\(.*\))$/;
 const LAYOUT_PROPS = /^(?:width|height|max-height|min-height|max-width|min-width|top|left|right|bottom|inset)$/;
-const FOCUS_REPLACEMENT_RE = /:focus(?:-visible|-within)?[^{}]*\{[^}]*(?:outline(?:-style|-color|-width)?\s*:(?!\s*(?:none|0)\b)[^;}]+|box-shadow\s*:)/i;
+// a11y/outline-none: what takes the outline away, what draws a focus style, and which selectors belong together.
+const FOCUS_RE = /:focus(?:-visible|-within)?(?![\w-])/;
+const INTERACTIVE_RE = /^(?:a|button|input|select|textarea|summary)(?![\w-])/;
+const NO_VALUE_RE = /^(?:none|0(?:px|r?em)?|transparent|unset|initial|inherit|revert)$/i;
+const outlineGone = (d) => (/^outline(?:-style)?$/.test(d.prop) && /^(?:none|0)\b/i.test(d.value.trim()))
+  || (d.prop === 'outline-width' && /^0(?:px|r?em)?$/i.test(d.value.trim()))
+  || (d.prop === 'outline-color' && /^transparent$/i.test(d.value.trim()));
+// A declaration that draws something: an outline, a shadow, a border or an underline. Their removal draws nothing, and
+// an outline in transparent is seen in forced colors only.
+const focusStyle = (d) => {
+  const v = d.value.trim();
+  if (NO_VALUE_RE.test(v)) return false;
+  if (d.prop === 'outline') return !/^(?:none|0)\b/i.test(v) && !/\btransparent\b/i.test(v);
+  return /^(?:outline-(?:style|width|color)|box-shadow|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-(?:color|width|style))?|text-decoration(?:-(?:line|color|thickness))?)$/.test(d.prop);
+};
+// A selector without its :not(…) parts: what stands in them is what the rule does not apply to.
+function dropNot(sel) {
+  let out = '';
+  for (let i = 0; i < sel.length;) {
+    if (!sel.startsWith(':not(', i)) { out += sel[i++]; continue; }
+    for (let depth = 0; i < sel.length; i++) {
+      if (sel[i] === '(') depth++;
+      else if (sel[i] === ')' && --depth === 0) { i++; break; }
+    }
+  }
+  return out;
+}
+// What a selector names: element types, classes, ids and attribute names (lower case, without html and body).
+function selKeys(sel) {
+  const keys = new Set();
+  for (const m of dropNot(sel).replace(/\[\s*([\w-]+)[^\]]*\]/g, ' [$1] ').matchAll(/\[[\w-]+\]|[.#][\w-]+|(?<![\w.#:-])[a-z][\w-]*(?![\w-]*\()/g)) keys.add(m[0]);
+  keys.delete('html'); keys.delete('body');
+  return keys;
+}
+// Two selectors belong together when they name the same thing, or classes of one family (.btn and .btn--primary).
+const relatedKeys = (a, b) => [...a].some((k) => b.has(k) || (k[0] === '.' && [...b].some((x) => x[0] === '.' && [`${k}-`, `${k}_`].some((p) => x.startsWith(p)) || k[0] === '.' && x[0] === '.' && [`${x}-`, `${x}_`].some((p) => k.startsWith(p)))));
+// A removal that takes nothing from someone who uses the keyboard: where the browser shows no focus ring anyway
+// (:focus:not(:focus-visible)), on an element that only a script can focus (tabindex="-1", the main area a skip link
+// leads to, a heading), and while the pointer is on the element (:hover, :active).
+const outlineNotNeeded = (sel) => /:not\(\s*:focus-visible\s*\)/.test(sel)
+  || /\[\s*tabindex\s*=\s*["']?-1["']?\s*\]/.test(sel)
+  || /(?:^|[\s>+~])(?:main|body|html|h[1-6])(?:\[[^\]]*\])*(?::focus(?:-visible)?)+$/.test(sel)
+  || (/:(?:hover|active)(?![\w-])/.test(sel) && !FOCUS_RE.test(dropNot(sel)));
+// The focus rules of a file that draw something, each as the set of what its selector names (empty: for every element).
+function focusStylesOf(f) {
+  const out = [];
+  for (const b of f.blocks) {
+    if (b.sel === '[style]' || !b.decls.some(focusStyle)) continue;
+    const prefix = b.ancestors.filter((a) => !a.startsWith('@')).join(' ');
+    for (const part of splitTop(b.sel, ',')) {
+      const full = `${prefix} ${part}`.trim().toLowerCase();
+      if (FOCUS_RE.test(dropNot(full))) out.push(selKeys(full));
+    }
+  }
+  return out;
+}
+// A viewport setting counts on the viewport meta tag, and in a script on a line that reads like its content.
+// A comment or a sentence that names the setting is no viewport.
+function inViewport(text, i, f) {
+  const lt = text.lastIndexOf('<', i);
+  if (lt > text.lastIndexOf('>', i)) {
+    const end = text.indexOf('>', i);
+    const tag = text.slice(lt, end < 0 ? text.length : end);
+    if (/^<meta\b/i.test(tag) && /\bname\s*=\s*["']?viewport\b/i.test(tag)) return true;
+  }
+  if (f.kind !== 'script') return false;
+  const to = text.indexOf('\n', i);
+  return /\b(?:width\s*=\s*device-width|initial-scale\s*=)/i.test(text.slice(text.lastIndexOf('\n', i) + 1, to < 0 ? text.length : to));
+}
 const EXT_KIND = {
   css: 'css', scss: 'css', less: 'css',
   html: 'markup', htm: 'markup', vue: 'markup', svelte: 'markup', php: 'markup',
@@ -1087,7 +1182,7 @@ function loadSetup(dataDir) {
 }
 
 function createFile(rel, raw, kind, ext) {
-  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], joined: [], blockText: [], fences: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
+  return { rel, raw, kind, ext, cssRanges: [], markupRanges: [], inline: [], classSegs: [], textSegs: [], joined: [], blockText: [], fences: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
 }
 function lineInfo(raw) {
   const starts = [0];
@@ -1310,7 +1405,7 @@ function analyzeMarkdown(f, mdCode) {
       if (fm && fm[1][0] === fence.marker[0] && fm[1].length >= fence.marker.length && !fm[2]) {
         if (!mdCode) { /* fenced code is usually an example; lint it only with --md-code */ }
         else if (/^(?:css|scss|less)$/.test(fence.lang)) f.cssRanges.push([fence.start, lineStart]);
-        else if (/^(?:html|htm|vue|svelte|jsx|tsx|xml)$/.test(fence.lang)) analyzeMarkup(f, work, fence.start, lineStart, /sx$/.test(fence.lang));
+        else if (/^(?:html|htm|vue|svelte|jsx|tsx|xml)$/.test(fence.lang)) { f.markupRanges.push([fence.start, lineStart]); analyzeMarkup(f, work, fence.start, lineStart, /sx$/.test(fence.lang)); }
         f.fences.push([fence.open, off]);
         fence = null;
       }
@@ -1464,6 +1559,7 @@ function detectLang(f) {
 // disable or enable, then rule ids, then "--" or ":" and the reason
 // ---------------------------------------------------------------------------
 const RULE_IDS = new Set([...RULES.map((r) => r.id), ...Object.keys(META_RULES)]);
+const RULE_BY_ID = new Map(RULES.map((r) => [r.id, r]));
 const RULE_GROUPS = new Set([...RULE_IDS].map((id) => id.split('/')[0]));
 const DIRECTIVE_RE = /slop-lint-(disable-next-line|disable-line|disable-file|disable|enable)\b([^\n]*)/g;
 const C_BLOCK = String.raw`\/\*[\s\S]*?\*\/`, C_LINE = String.raw`(?<![:\\'"])\/\/[^\n]*`, C_HTML = String.raw`<!--[\s\S]*?-->`;
@@ -1492,6 +1588,22 @@ function commentSpans(f) {
     if (f.ext === 'php') inside(/<\?(?:php|=)?[\s\S]*?(?:\?>|$)/g, String.raw`${C_BLOCK}|(?<![:\\'"])(?:\/\/|#)(?:(?!\?>)[^\n])*`);
   }
   return out;
+}
+// The source with its comments blanked, same length: what a rule reads that looks at markup or script as it is
+// written. A setting that a comment names is not set.
+function codeView(f) {
+  if (f.code === undefined) {
+    const parts = [];
+    let pos = 0;
+    for (const [a, b] of commentSpans(f).sort((x, y) => x[0] - y[0])) {
+      if (a < pos) continue;
+      parts.push(f.raw.slice(pos, a), blank(f.raw.slice(a, b)));
+      pos = b;
+    }
+    parts.push(f.raw.slice(pos));
+    f.code = parts.join('');
+  }
+  return f.code;
 }
 // The rule ids of a directive: what stands between its name and the first "--" or ":".
 // Returns { ids, unknown }: unknown is the text that is no rule id or group, if there is any to report.
@@ -1579,11 +1691,13 @@ function inRanges(ranges, i) {
   return false;
 }
 // Docs often list tells ("Hype words: supercharge, seamless, unlock"). When a line holds two or more
-// hits of one rule and every hit stands alone between list separators, treat them as mentions.
-function dropMentionLists(raw, hits) {
+// hits and every hit stands alone between list separators, treat them as mentions. The hits are those of the rule
+// and of the rules that share such lists with it (others): the three words above belong to two rules.
+// Returns the hits of the rule that remain.
+function dropMentionLists(raw, hits, others = []) {
   const byLine = new Map();
   let ls = 0, le = -1;
-  for (const h of hits) {
+  for (const h of others.length ? [...hits, ...others].sort((a, b) => a.index - b.index) : hits) {
     if (h.end === undefined) continue;
     // The hits come sorted by place, so the line is looked up only when a hit lies past the last one found.
     if (h.index > le) { ls = raw.lastIndexOf('\n', h.index - 1) + 1; le = raw.indexOf('\n', h.index); if (le === -1) le = raw.length; }
@@ -1597,18 +1711,18 @@ function dropMentionLists(raw, hits) {
       && /^["”“]?\s*(?:[,;)|\/…]|\*\*|$)/.test(raw.slice(h.end, le)));
     if (ok) list.forEach((h) => drop.add(h));
   }
-  if (drop.size) hits.splice(0, hits.length, ...hits.filter((h) => !drop.has(h)));
+  return drop.size ? hits.filter((h) => !drop.has(h)) : hits;
 }
 function normalizeHits(r, base = 0) {
   if (r === null || r === undefined || r === false) return [];
   const arr = Array.isArray(r) ? r : [r];
   return arr.filter((x) => x !== null && x !== undefined).map((x) => (typeof x === 'number' ? { index: base + x } : { ...x, index: base + x.index }));
 }
-function runRegex(re, text, base, unless) {
+function runRegex(re, text, base, unless, f) {
   const out = [];
   if (!re) return out;
   for (const m of matchAll(re, text)) {
-    if (unless && unless(m, text, m.index)) continue;
+    if (unless && unless(m, text, m.index, f)) continue;
     out.push({ index: base + m.index, end: base + m.index + Math.max(1, m[0].length) });
   }
   return out;
@@ -1625,15 +1739,18 @@ function lintFile(f, cfg) {
   const prose = f.kind === 'md' || f.kind === 'txt';
   const joinedText = f.joined.length ? f.textSegs.concat(f.joined) : f.textSegs;
   const findings = [];
-  for (const rule of RULES) {
-    const sev = cfg.overrides[rule.id] ?? rule.severity;
-    if (sev === 'off') continue;
-    if (rule.adapter && !env.adapters.has(rule.adapter)) continue;
-    if (rule.when && !rule.when(env)) continue;
+  // In docs, quoted or emphasized words are usually mentions, not use. A brand rule holds for them as well,
+  // and in a copy file (website-builder/copy/) every word is copy.
+  const mentionsFor = (rule) => prose && !f.copyFile && !rule.id.startsWith('brand/');
+  // The hits of a rule in this file, sorted by place, before lists of mentions are taken out. Kept, because a rule
+  // that shares its lists with another one (listWith) asks for that one's hits too.
+  const collected = new Map();
+  const collect = (rule) => {
+    if (collected.has(rule.id)) return collected.get(rule.id);
     const ruleHits = [];
-    // In docs, quoted or emphasized words are usually mentions, not use. A brand rule holds for them as well,
-    // and in a copy file (website-builder/copy/) every word is copy.
-    const mentions = prose && !f.copyFile && !rule.id.startsWith('brand/');
+    collected.set(rule.id, ruleHits);
+    if ((rule.adapter && !env.adapters.has(rule.adapter)) || (rule.when && !rule.when(env))) return ruleHits;
+    const mentions = mentionsFor(rule);
     for (const d of rule.detect) {
       if (d.skipAdapters && d.skipAdapters.some((a) => env.adapters.has(a))) continue;
       const re = typeof d.re === 'function' ? d.re(env) : d.re;
@@ -1661,7 +1778,7 @@ function lintFile(f, cfg) {
       } else if (d.scope === 'css') {
         hits = d.check ? normalizeHits(d.check(f, env)) : runRegex(re, f.css, 0, d.unless);
       } else if (d.scope === 'raw') {
-        if (f.kind === 'markup' || f.kind === 'script') hits = runRegex(re, f.raw, 0, d.unless);
+        if (f.kind === 'markup' || f.kind === 'script') hits = runRegex(re, codeView(f), 0, d.unless, f);
       } else if (d.scope === 'markup') {
         hits = normalizeHits(d.check(f, env));
       } else if (d.scope === 'file') {
@@ -1669,8 +1786,15 @@ function lintFile(f, cfg) {
       }
       ruleHits.push(...hits);
     }
-    ruleHits.sort((a, b) => a.index - b.index);
-    if (mentions) dropMentionLists(f.raw, ruleHits);
+    return ruleHits.sort((a, b) => a.index - b.index);
+  };
+  for (const rule of RULES) {
+    const sev = cfg.overrides[rule.id] ?? rule.severity;
+    if (sev === 'off') continue;
+    if (rule.adapter && !env.adapters.has(rule.adapter)) continue;
+    if (rule.when && !rule.when(env)) continue;
+    let ruleHits = collect(rule);
+    if (mentionsFor(rule)) ruleHits = dropMentionLists(f.raw, ruleHits, (rule.listWith || []).flatMap((id) => collect(RULE_BY_ID.get(id))));
     let lastEnd = -1;
     for (const h of ruleHits) {
       if (h.end !== undefined && h.index < lastEnd) continue; // overlapping matches of one rule count once
@@ -1837,8 +1961,9 @@ function listRules(format) {
 }
 
 function main() {
-  // A reader that stops early (| head -1) is no error: end quietly, with the exit code decided so far.
-  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code === 'EPIPE') process.exit(); else throw e; });
+  // A reader that stops early (| head -1) is no error: end quietly, with the exit code decided so far. The write then
+  // fails with EPIPE, on macOS at times with ENOTCONN or ECONNRESET, because the pipe to another process is a socket there.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(e.code)) process.exit(); else throw e; });
   const args = parseArgs(process.argv.slice(2));
   if (args.listRules) return listRules(args.format);
   let fileCfg = {}, cfgDir = process.cwd();

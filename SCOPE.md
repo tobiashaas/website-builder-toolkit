@@ -19,4 +19,4 @@ A change is considered when it clears both parts:
 
 ## Maintenance
 
-Each skill carries a `last-reviewed` date. On review, rules that no longer hold are deleted, not overridden by a newer rule below them.
+Each skill file carries a `last-reviewed` date: `SKILL.md` and the files it loads. The templates carry none, because they are copied into the project. On review, rules that no longer hold are deleted, not overridden by a newer rule below them.

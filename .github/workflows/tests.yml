@@ -1,0 +1,63 @@
+# The test suites of the five scripts, on every push to main and every pull request.
+# The scripts have no dependencies: there is nothing to install.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Scripts, Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22, 24, 26]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: slop-lint
+        run: node skills/site-audit/scripts/test/run.mjs
+      - name: seo-check
+        if: ${{ !cancelled() }}
+        run: node skills/site-seo/scripts/test/run.mjs
+      - name: inventory
+        if: ${{ !cancelled() }}
+        run: node skills/site-structure/scripts/test/run.mjs
+      - name: contrast
+        if: ${{ !cancelled() }}
+        run: node skills/site-accessibility/scripts/test/run.mjs
+      - name: The repository passes its own lint
+        if: ${{ !cancelled() }}
+        run: node skills/site-audit/scripts/slop-lint.mjs . --fail-on info
+
+  render-check:
+    name: render-check, Node 22 and Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Chrome
+        run: google-chrome --version
+      - name: render-check
+        run: node skills/site-verify/scripts/test/run.mjs

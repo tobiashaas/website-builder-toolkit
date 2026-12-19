@@ -45,16 +45,16 @@ Re-read the prohibitions in `site-design` first, then run this as a separate rev
 - [ ] `render-check <url> --layout-shift --long-content` on every template: nothing moves while the page loads slowly, and one long word breaks no heading, button, card or navigation. Fix a shift at its cause (reserved space, `width` and `height`, `aspect-ratio`), never by hiding or delaying content.
 - [ ] Templates filled from data (posts, products, team, loops in Etch or Bricks) rendered once with the worst realistic content: see "Worst-case content" in `site-polish`.
 
-`render-check` renders the live URL in the local Chrome (Node 22+) at every width above and measures overflow (1.4.10), text contrast over the real background, gradient text, endless animations, alt text, image priority (largest image of the first viewport), accessible names, 24 px targets, zoom lock and console errors; screenshots and `report.md` go to `website-builder/reports/<date>-<slug>-render/`. Exit 1 means an error-level finding. Fix those and check every `manual` finding by hand. A `load` error means the page did not load (error status, block page, no answer): the widths marked `not measured` have not passed, so get the page to load and run again. Exit 2 means the run itself did not finish. Details: `scripts/README.md`.
+`render-check` renders the live URL in the local Chrome (Node 22+) at every width above and measures overflow (1.4.10), text contrast over the real background, gradient text, endless animations, alt text, image priority (largest image of the first viewport), accessible names, 24 px targets, zoom lock and console errors; screenshots and `report.md` go to `website-builder/reports/<date>-<slug>-render/`, and every later run of the page on that day to its own folder (`…-render-02/`). Exit 1 means an error-level finding. Fix those and check every `manual` finding by hand. A `load` error means the page did not load (error status, block page, no answer): the widths marked `not measured` have not passed, so get the page to load and run again. Exit 2 means the run itself did not finish. Details: `scripts/README.md`.
 
 ```
-node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect]
+node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--color-scheme dark] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect]
 ```
 
-Add `--level aaa` when the profile sets `contrast: aaa`.
+Add `--level aaa` when the profile sets `contrast: aaa`. The page is rendered in the light color scheme. If it has a dark variant (`prefers-color-scheme`, `light-dark()`), run it a second time with `--color-scheme dark`.
 
 **CSS** (when CSS was written or changed)
-- [ ] `render-check <url> --css-effect` on every template. A declaration is deleted only when it is reported on every template that loads the stylesheet; the check sees the load state, not open menus or dialogs. Remove one finding at a time and run again; two rules with the same value hide each other, and the finding names the twin.
+- [ ] `render-check <url> --css-effect` on every template. A declaration is deleted only when it is reported on every template that loads the stylesheet; the check sees the page as it was parsed, as it was loaded and after one scroll pass, not open menus or dialogs. Remove one finding at a time and run again; two rules with the same value hide each other, and the finding names the twin.
 - [ ] The report's `left out` line holds only framework and core stylesheets; otherwise name the project's with `--css-only`.
 - [ ] Rules that match nothing: checked against the other pages, then deleted or kept with a reason.
 
@@ -102,6 +102,6 @@ Order of the review: CSS without effect first (it changes the stylesheet), then 
 
 ## Report
 
-Save it as `website-builder/reports/<YYYY-MM-DD>-<page>.md` (create the folder if it is missing). `render-check` keeps its screenshots in its own report folder; screenshots taken another way go to `website-builder/screenshots/<YYYY-MM-DD>-<page>/`.
+Save it as `website-builder/reports/<YYYY-MM-DD>-<page>.md` (create the folder if it is missing). A file with that name is not replaced: the second report of the page on a day ends in `-02`. `render-check` keeps its screenshots in its own report folder; screenshots taken another way go to `website-builder/screenshots/<YYYY-MM-DD>-<page>/`.
 
 Direction, what changed (per pass, where known), lint summary, measurements, screenshots or their paths, score and reviewer, open issues (placeholders that are still open, warnings that stay, checks nobody ran).

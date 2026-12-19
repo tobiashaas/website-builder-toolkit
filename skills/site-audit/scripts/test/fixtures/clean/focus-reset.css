@@ -1,0 +1,6 @@
+/* Removals of the outline that take nothing from keyboard users. No focus style in this file stands in for them. */
+:focus:not(:focus-visible) { outline: none; }
+[tabindex="-1"]:focus { outline: none; }
+main:focus { outline: 0; }
+h1:focus { outline: none; }
+a:active, a:hover { outline: 0; }

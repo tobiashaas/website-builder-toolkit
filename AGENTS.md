@@ -13,7 +13,7 @@ It helps produce design and copy that fit one brand and don't read as generated.
 3. **Data folder.** Results go into `website-builder/` (see `site-wizard`). Create the folder and the needed subfolder if they don't exist yet.
 4. **Stack.** Load a stack skill only if the project uses that tool:
    - Automatic.css → `skills/site-acss`, docs <https://docs.automaticcss.com/>; for a styleguide or dashboard values also `skills/site-styleguide`
-   - Etch → `skills/site-etch`, docs <https://docs.etchwp.com/>
+   - Etch → `skills/site-etch`, and the skills Etch serves in the connected tab; docs <https://docs.etchwp.com/>
    - Bricks → `skills/site-bricks`, docs <https://academy.bricksbuilder.io/>
    - Anything else, or no framework: the core skills work with plain CSS tokens (`skills/site-design/plain-css.md`).
 5. **Design tool first** (Figma, Paper, Pencil): `skills/site-handoff`.
@@ -53,8 +53,9 @@ On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> 
 | `skills/site-copy/` | copy and tone, `de.md`, `en.md` |
 | `skills/site-verify/` | evidence-based done check |
 | `skills/site-accessibility/` | WCAG 2.2 AA check, with `checklist.md` (all 55 criteria of level A and AA) and `contrast.mjs` |
-| `skills/site-acss/`, `site-etch/`, `site-bricks/` | optional stack skills; Etch and Bricks with `elements.md` |
+| `skills/site-acss/`, `site-etch/`, `site-bricks/` | optional stack skills; Bricks with `elements.md` |
 | `skills/site-styleguide/` | styleguide for Automatic.css projects, `acss-dashboard.md` (dashboard values and fonts) |
 | `GLOSSARY.md` | shared vocabulary |
 | `SCOPE.md` | what gets into the toolkit |
 | `docs/EVIDENCE.md` | research behind the rules and its strength |
+| `.github/workflows/tests.yml` | the test suites of the five scripts (`skills/*/scripts/test/run.mjs`) and the repository's own lint, on every push to `main` and every pull request |

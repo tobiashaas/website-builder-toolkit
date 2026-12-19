@@ -4,6 +4,7 @@ description: "Create or update the brand profile (website-builder/brand.md) that
 license: CC-BY-4.0
 ---
 
+<!-- last-reviewed: 2026-12-19 -->
 # Brand profile
 
 The profile is the single source of truth for one brand. Every design and copy decision in the design and copy skills traces back to it, and `slop-lint --brand` (in the `site-audit` skill) checks against its front matter. Template: [template.md](template.md).
@@ -134,7 +135,7 @@ Method after `learn-taste` in [emilkowalski/skills](https://github.com/emilkowal
 
 ## After mode A or B
 
-- Show the filled profile and the open questions. The human confirms before the design and copy skills uses it.
+- Show the filled profile and the open questions. The human confirms before the design and copy skills use it.
 - Set `Last reviewed` and the owner.
 - Run `node <skills>/site-audit/scripts/slop-lint.mjs website-builder/brand.md` from the project root (`<skills>`: the folder that holds the skill folders). The answer is one `parsed` line with counts: compare the banned words, phrases, claims, colors and fonts with what the profile lists. Exit 2 names the line, key or value that cannot be read; fix it first, because every later check of the project stops at the same place.
 - Changes to `website-builder/brand.md` are reviewed like code. An agent never edits the profile on its own initiative during a design task; it proposes changes in its report. Mode D writes only what the user approved.

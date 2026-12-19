@@ -1,3 +1,4 @@
+<!-- last-reviewed: 2026-12-19 -->
 # Plain CSS and Tailwind tokens
 
 **Use this if** the output is hand-written HTML and CSS, a static site, a component library, or a project styled with Tailwind CSS (v3 config file or v4 CSS-first `@theme`). There is no builder to protect and no framework dashboard, so the token layer is yours to define and yours to keep honest. This is also where the generic AI look is most recognisable: Tailwind's defaults make purple gradients, `rounded-2xl` cards, `shadow-xl` and `hover:scale-105` one keystroke away. This adapter maps the core passes to CSS custom properties and Tailwind theme values and lists the class patterns that give generated pages away. References: MDN for CSS (<https://developer.mozilla.org/en-US/docs/Web/CSS>), Tailwind docs (<https://tailwindcss.com/docs>).
@@ -136,28 +137,28 @@ No framework rules here; apply `site-copy`, its language file (`de.md` or `en.md
 - **Run `slop-lint` (in the `site-audit` skill)** on the HTML and CSS before calling the work done.
 - Detail: `site-verify`.
 
-## Lint hints
+## What lint checks, and what it does not
 
-Patterns `slop-lint` (in the `site-audit` skill) could flag in HTML, CSS and Tailwind class lists:
+`slop-lint` (in the `site-audit` skill) reports these; the Tailwind rules need `--adapter tailwind`:
 
-- `bg-gradient-to-[a-z]+` combined with `from-(purple|violet|indigo|fuchsia|pink)-\d+`; `bg-clip-text text-transparent`
-- `rounded-(2xl|3xl)` on more than a few elements; `rounded-full` on cards
-- `shadow-(xl|2xl)` on non-overlay elements
-- `animate-(pulse|bounce|ping)` outside skeleton/loading components
-- `transition-all` and `transition:\s*all`
-- `hover:scale-1(05|10)`, `hover:-translate-y-`
-- Arbitrary values: `-\[\d+px\]` (for example `mt-[13px]`, `text-[17px]`), arbitrary hex `\[#[0-9a-f]{3,8}\]`
-- `font-(extrabold|black)` on headings
-- `tracking-(wider|widest)` together with `uppercase`
-- `backdrop-blur` plus `bg-white/\d+` (glassmorphism)
-- Icon wrapper pattern: `rounded-(lg|xl|2xl)` + `bg-[a-z]+-(50|100)` + `p-[23]` around an `svg`
-- `outline-none` / `focus:outline-none` without `focus-visible:ring` or equivalent
-- More than about 12 utilities on one element
-- `text-white/\d+` and `text-gray-400` on light backgrounds (likely contrast failures)
-- Hex literals in component CSS outside the token file; `@media (max-width`
-- `fonts.googleapis.com` and `fonts.gstatic.com` (implemented: `perf/google-fonts`); other CDN font and script URLs
-- `<img` without `alt`, `width`/`height`; `<div onclick` instead of `<button>`
-- `<img` with `loading="lazy"` and `fetchpriority="high"` (implemented: `perf/lazy-high-priority`)
-- `100vh` and `h-screen` for a first screen (implemented: `css/viewport-height`); `:hover` rules that move an element outside `@media (hover: hover)` (implemented: `css/hover-move-ungated`); `data-aos`, `whileInView`, `wow` three times or more (implemented: `design/scroll-reveal`)
-- `clamp()` font sizes with a maximum above 2.5 times the minimum (implemented: `css/fluid-type-range`)
-- `Lorem ipsum`, `Feature one`, `John Doe`, `Acme` placeholder content
+- a gradient with purple, violet, fuchsia or indigo stops (`tailwind/purple-gradient`); `bg-clip-text` over a gradient (`design/gradient-text`)
+- `rounded-2xl` or `rounded-3xl` more than five times in a file (`tailwind/rounded-overuse`); `shadow-2xl` (`tailwind/shadow-2xl`)
+- `animate-pulse`, `animate-bounce`, `animate-ping` (`design/infinite-animation`)
+- `transition-all` and `transition: all` (`css/transition-all`); `hover:scale-*` (`design/hover-scale`); in CSS, a `:hover` rule that moves an element outside `@media (hover: hover)` (`css/hover-move-ungated`)
+- a pixel value in a utility, such as `mt-[13px]` or `text-[17px]` (`tailwind/arbitrary-value`)
+- `font-extrabold` and `font-black` (`design/heavy-weight`); `uppercase` with `tracking-wide`, `-wider` or `-widest` (`tailwind/uppercase-tracking`)
+- `outline-none` and `focus:outline-none` without a focus style (`a11y/outline-none`); `<img>` without `alt` (`a11y/img-alt`)
+- fonts from `fonts.googleapis.com` and `fonts.gstatic.com` (`perf/google-fonts`); `loading="lazy"` with `fetchpriority="high"` (`perf/lazy-high-priority`)
+- `100vh` and `h-screen` (`css/viewport-height`); `data-aos`, `whileInView`, `wow` three times or more (`design/scroll-reveal`); a `clamp()` font size with a maximum above 2.5 times the minimum (`css/fluid-type-range`)
+- `Lorem ipsum`, `John Doe`, `Acme` (`copy/placeholder-content`)
+
+Not checked by lint. Look for these by hand:
+
+- a gradient in other hues, `rounded-full` on cards, `shadow-xl` on a resting element, `hover:-translate-y-*`
+- a color written into a utility (`bg-[#ff00aa]`), hex literals in component CSS outside the token file, `@media (max-width`
+- glass panels: `backdrop-blur` with `bg-white/<n>`
+- the icon tile: `rounded-xl bg-<color>-100 p-3` around an `svg`
+- more than about 12 utilities on one element
+- `text-white/<n>` and `text-gray-400` on a light surface; `render-check` measures the contrast that results
+- `<img>` without `width` and `height` (`render-check --layout-shift` shows the jump); `<div onclick>` where a `button` belongs
+- placeholder lines such as `Feature one` and `Your headline here`; fonts and scripts from other CDNs

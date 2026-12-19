@@ -1,0 +1,3 @@
+/* The only focus style of this file is for the logo: links and buttons are left without one. */
+a:focus, button:focus { outline: none; }
+.logo:focus-visible { outline: 2px solid currentColor; }

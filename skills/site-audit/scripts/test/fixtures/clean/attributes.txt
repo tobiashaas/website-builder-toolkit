@@ -1,0 +1,3 @@
+Notes for the handover.
+
+The old page marked its blocks with data-aos="fade-up", data-aos="fade-left" and data-aos="zoom-in". All three are gone, and the page no longer loads fonts.googleapis.com.
