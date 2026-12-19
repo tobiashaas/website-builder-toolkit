@@ -69,10 +69,12 @@ Agents without skill support: clone the repo next to your project and add one li
 Skills load by themselves when a task matches their description. To make it binding, add rules to your project's rule file (`AGENTS.md`, `CLAUDE.md`, Cursor rules), for example:
 
 ```
-For a new site or page, start with the site-wizard skill.
+For a new site or page without website-builder/setup.md, ask me to start the site-wizard skill before you design anything.
 Before building a form, navigation, dialog, custom widget or motion, read the site-accessibility skill.
 Before handing over a page, run the site-audit and site-verify skills, then the full check of site-accessibility, and report every checklist item as pass, fail or does not apply.
 ```
+
+The first rule asks instead of telling the agent to load the skill: `site-wizard` is started by the user (in Claude Code the model cannot invoke it).
 
 ## Run the linter
 

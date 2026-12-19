@@ -3,8 +3,9 @@
 // Copyright (c) 2026 Tobias Haas
 //
 // Test runner for inventory.mjs: serves two fixture sites on random local ports (one with
-// robots.txt, sitemap index and deliberate problems, one without sitemap) and checks the
-// inventory, findings, output files and exit codes.
+// robots.txt, sitemap index and deliberate problems, one without sitemap) and three small
+// sites defined below (limits of the crawler, trailing slashes and redirects, a large report),
+// and checks the inventory, findings, output files and exit codes.
 // Usage: node scripts/test/run.mjs
 
 import fs from 'node:fs';
@@ -273,6 +274,140 @@ test('site C: a normal redirect is still followed', () => assert(siteHits.includ
 test('site C: the own robots.txt group applies alone', () => assert(siteHits.includes('/open/'), JSON.stringify(siteHits)));
 foreign.close();
 siteC.close();
+
+// ---------------- site D: trailing slashes and redirects ----------------
+// Strict about the trailing slash: every path exists in one spelling only, most of them without a slash.
+const linksD = {
+  '/': ['/about', '/pricing', '/contact', '/team', '/docs/', '/blog/', '/moved', '/promo'],
+  '/about': ['/moved'], '/pricing': [], '/contact': [], '/team': [],
+  '/docs/': ['/docs/setup/'], '/docs/setup/': [], '/guide/': [],
+  '/blog/': ['/blog/post-1/', '/blog/post-2/'], '/blog/post-1/': [], '/blog/post-2/': [],
+  '/promo?utm_source=site': ['/promo-details'], '/promo-details': [],
+};
+const movedD = { '/blog': '/blog/', '/moved': '/pricing', '/promo': '/promo?utm_source=site' };
+const sitemapD = ['/', '/about', '/pricing', '/contact', '/team', '/guide/'];
+const hitsD = [];
+const siteD = await new Promise((r) => { const s = http.createServer((q, a) => {
+  hitsD.push(q.url);
+  const origin = `http://${q.headers.host}`;
+  if (q.url === '/sitemap.xml') { a.writeHead(200, { 'content-type': 'application/xml' }); a.end(`<urlset>${sitemapD.map((p) => `<url><loc>${origin}${p}</loc></url>`).join('')}</urlset>`); return; }
+  if (movedD[q.url]) { a.writeHead(301, { location: movedD[q.url] }); a.end(); return; }
+  if (!linksD[q.url]) { a.writeHead(404, { 'content-type': 'text/html' }); a.end('<h1>Not found</h1>'); return; }
+  a.writeHead(200, { 'content-type': 'text/html' });
+  a.end(`<!doctype html><html lang="en"><title>Site D page ${q.url}</title><h1>D</h1>${linksD[q.url].map((l) => `<a href="${l}">x</a>`).join('')}</html>`);
+}); s.listen(0, '127.0.0.1', () => r(s)); });
+const D = `http://127.0.0.1:${siteD.address().port}`;
+const dMain = await run([`${D}/`, '--format', 'json', ...fast]);
+const reqD = hitsD.slice();
+const dBlog = await run([`${D}/blog`, '--format', 'json', ...fast]);
+const pd = (p, res = dMain) => res.json?.pages.find((r) => r.url === `${D}${p}`);
+const urlsD = (check) => dMain.json?.findings.filter((f) => f.check === check).flatMap((f) => f.urls) ?? [];
+test('site D: URLs are requested as linked or listed, with and without a trailing slash', () => {
+  assert(dMain.status === 0 && dMain.json, `status ${dMain.status}, stderr ${dMain.stderr}`);
+  for (const p of ['/about', '/pricing', '/docs/', '/docs/setup/', '/guide/', '/blog/', '/blog/post-1/', '/blog/post-2/']) assert(pd(p)?.status === 200 && pd(p).title, `${p} is not a page: ${JSON.stringify(pd(p))}`);
+  // Nothing but robots.txt, the sitemap guesses and the URLs the site names (links, sitemap entries, redirect targets) may be requested or reported.
+  const named = new Set(['/robots.txt', '/sitemap.xml', '/sitemap_index.xml', '/wp-sitemap.xml', ...sitemapD, ...Object.values(linksD).flat(), ...Object.values(movedD)]);
+  const invented = reqD.filter((u) => !named.has(u));
+  assert(!invented.length, `requested, but neither linked nor in the sitemap: ${JSON.stringify(invented)}`);
+  const reported = dMain.json.findings.flatMap((f) => f.urls.map((u) => u.split(' ')[0])).filter((u) => !named.has(u.replace(D, '')));
+  assert(!reported.length, `finding for a URL that is neither linked nor in the sitemap: ${JSON.stringify(reported)}`);
+  assert(!urlsD('status').length, `status errors: ${JSON.stringify(urlsD('status'))}`);
+});
+test('site D: a redirect to the same URL keeps the page; a redirecting start URL leads to its target and on', () => {
+  // /promo answers 301 to itself plus a tracking parameter: one row, the page, with the redirect recorded
+  const promo = pd('/promo');
+  assert(promo?.status === 200 && promo.title === 'Site D page /promo?utm_source=site', JSON.stringify(promo));
+  assert(promo.redirectHops === 1 && promo.redirectChain[0].status === 301 && promo.finalUrl === `${D}/promo?utm_source=site`, JSON.stringify(promo));
+  assert(urlsD('thin').some((u) => u.startsWith(`${D}/promo `)), '/promo is not checked like a page');
+  assert(pd('/promo-details')?.status === 200, 'the link on /promo was not followed');
+  // Start at /blog, which answers 301 to /blog/
+  assert(dBlog.status === 0 && dBlog.json, `status ${dBlog.status}, stderr ${dBlog.stderr}`);
+  const from = pd('/blog', dBlog), to = pd('/blog/', dBlog);
+  assert(from?.redirectHops === 1 && from.redirectChain[0].status === 301 && from.finalUrl === `${D}/blog/`, JSON.stringify(from));
+  assert(to?.status === 200 && to.title === 'Site D page /blog/' && to.redirectHops === 0, JSON.stringify(to));
+  for (const p of ['/blog/post-1/', '/blog/post-2/']) assert(pd(p, dBlog)?.status === 200 && pd(p, dBlog).clickDepth === 1, `${p}: ${JSON.stringify(pd(p, dBlog))}`);
+});
+test('site D: internal links to a redirecting URL are counted and reported as linked-redirect', () => {
+  assert(pd('/moved')?.redirectHops === 1 && pd('/moved').inboundInternal === 2, JSON.stringify(pd('/moved')));
+  assert(urlsD('linked-redirect').includes(`${D}/moved → ${D}/pricing (2 linking page(s))`), JSON.stringify(urlsD('linked-redirect')));
+  assert(pd('/pricing')?.inboundInternal === 2, `the target counts the same two pages once: ${pd('/pricing')?.inboundInternal}`);
+});
+siteD.close();
+
+// ---------------- site G: both spellings answer 200 ----------------
+// /x and /x/ are one page and /x names /x/ as its canonical: one row. /y and /y/ declare nothing: two rows.
+const pagesG = {
+  '/': { links: ['/x', '/x/', '/y', '/y/', '/gone'] },
+  '/x': { canonical: '/x/', links: ['/only-from-x'] }, '/x/': { canonical: '/x/', links: [] },
+  '/y': { links: [] }, '/y/': { links: [] }, '/only-from-x': { links: [] }, '/target': { links: [] },
+};
+const hitsG = [];
+const siteG = await new Promise((r) => { const s = http.createServer((q, a) => {
+  hitsG.push(q.url);
+  const origin = `http://${q.headers.host}`;
+  if (q.url === '/sitemap.xml') { a.writeHead(200, { 'content-type': 'application/xml' }); a.end(`<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/gone</loc></url></urlset>`); return; }
+  if (q.url === '/gone') { a.writeHead(301, { location: '/target' }); a.end(); return; }
+  const pg = pagesG[q.url];
+  if (!pg) { a.writeHead(404, { 'content-type': 'text/html' }); a.end('<h1>Not found</h1>'); return; }
+  a.writeHead(200, { 'content-type': 'text/html' });
+  a.end(`<!doctype html><html lang="en"><title>Site G page ${q.url.replace(/\/$/, '') || 'home'}</title>${pg.canonical ? `<link rel="canonical" href="${origin}${pg.canonical}">` : ''}<h1>G</h1>${pg.links.map((l) => `<a href="${l}">x</a>`).join('')}</html>`);
+}); s.listen(0, '127.0.0.1', () => r(s)); });
+const G = `http://127.0.0.1:${siteG.address().port}`;
+const gRun = await run([`${G}/`, '--format', 'json', ...fast]);
+const rowG = (p) => gRun.json?.pages.find((r) => r.url === `${G}${p}`);
+const urlsG = (check) => gRun.json?.findings.filter((f) => f.check === check).flatMap((f) => f.urls) ?? [];
+test('site G: two spellings become one row only when one names the other as canonical', () => {
+  assert(gRun.status === 0 && gRun.json, `status ${gRun.status}, stderr ${gRun.stderr}`);
+  for (const p of ['/x', '/x/', '/y', '/y/']) assert(hitsG.includes(p), `${p} was not requested as linked`);
+  assert(!rowG('/x') && rowG('/x/')?.status === 200, `rows: ${JSON.stringify(gRun.json.pages.map((r) => r.url))}`);
+  assert(rowG('/x/').inboundInternal === 1, `the start page links both spellings, that is one linking page: ${rowG('/x/').inboundInternal}`);
+  // The link that only the folded spelling carries is followed and now belongs to the kept row
+  assert(rowG('/only-from-x')?.status === 200 && rowG('/only-from-x').inboundInternal === 1 && rowG('/only-from-x').clickDepth === 2, JSON.stringify(rowG('/only-from-x')));
+  assert(gRun.json.links.some(([from, to]) => from === `${G}/x/` && to === `${G}/only-from-x`) && !gRun.json.links.some(([from]) => from === `${G}/x`), JSON.stringify(gRun.json.links));
+  assert(rowG('/y')?.status === 200 && rowG('/y/')?.status === 200, 'without a canonical both spellings stay');
+  assert(urlsG('duplicate-title').some((u) => u.includes(`${G}/y`)) && !urlsG('duplicate-title').some((u) => u.includes(`${G}/x`)), JSON.stringify(urlsG('duplicate-title')));
+});
+test('site G: a linked redirect is reported even when the sitemap lists the URL', () => {
+  assert(rowG('/gone')?.inSitemap && rowG('/gone').redirectHops === 1, JSON.stringify(rowG('/gone')));
+  assert(urlsG('linked-redirect').includes(`${G}/gone → ${G}/target (1 linking page(s))`), JSON.stringify(urlsG('linked-redirect')));
+  assert(urlsG('sitemap-redirect').some((u) => u.startsWith(`${G}/gone `)), JSON.stringify(urlsG('sitemap-redirect')));
+});
+siteG.close();
+
+// ---------------- site E: a report larger than a pipe buffer ----------------
+// 41 pages that all link to each other, each with ten long H2: over 128 KiB as JSON and as CSV.
+const PAGES_E = 40;
+const longE = (i, n) => `Section ${n} of page ${i}: ${'invented filler words for a long heading '.repeat(10)}`.trim();
+const siteE = await new Promise((r) => { const s = http.createServer((q, a) => {
+  const i = q.url === '/' ? 0 : Number(/^\/p\/([1-9]\d*)\/$/.exec(q.url)?.[1]);
+  if (!(i <= PAGES_E)) { a.writeHead(404, { 'content-type': 'text/html' }); a.end('<h1>Not found</h1>'); return; }
+  a.writeHead(200, { 'content-type': 'text/html' });
+  a.end(`<!doctype html><html lang="en"><title>Site E page number ${i}</title><h1>E ${i}</h1>${Array.from({ length: 10 }, (_, n) => `<h2>${longE(i, n + 1)}</h2>`).join('')}${Array.from({ length: PAGES_E }, (_, k) => `<a href="/p/${k + 1}/">x</a>`).join('')}</html>`);
+}); s.listen(0, '127.0.0.1', () => r(s)); });
+const E = `http://127.0.0.1:${siteE.address().port}`;
+// Like run, but the reader closes the pipe after the first chunk, as `| head -1` does.
+function runCut(args) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [cli, ...args], { cwd: here });
+    let stderr = '';
+    p.stdout.once('data', () => p.stdout.destroy());
+    p.stderr.on('data', (x) => { stderr += x; });
+    p.on('close', (status, signal) => resolve({ status, signal, stderr }));
+  });
+}
+const big = await run([`${E}/`, '--format', 'json', ...fast]);
+const bigCsv = await run([`${E}/`, '--format', 'csv', ...fast]);
+const cut = await runCut([`${E}/`, '--format', 'json', ...fast]);
+test('site E: a report over 128 KiB arrives whole through a pipe; a reader that closes the pipe ends the run quietly', () => {
+  const size = (s) => Buffer.byteLength(s);
+  assert(big.status === 0 && size(big.stdout) > 128 * 1024, `JSON: status ${big.status}, ${size(big.stdout)} bytes`);
+  assert(big.json && big.json.pages.length === PAGES_E + 1 && big.json.links.length === (PAGES_E + 1) * PAGES_E, `JSON does not parse or is incomplete: ${big.stdout.slice(-60)}`);
+  const lines = bigCsv.stdout.split('\r\n');
+  assert(bigCsv.status === 0 && size(bigCsv.stdout) > 128 * 1024, `CSV: status ${bigCsv.status}, ${size(bigCsv.stdout)} bytes`);
+  assert(lines.length === PAGES_E + 3 && lines.at(-1) === '' && lines.at(-2).startsWith(`${E}/p/`), `CSV: ${lines.length} lines, last: ${lines.at(-2)?.slice(0, 60)}`);
+  assert(cut.status === 0 && /^inventory: 41 URL\(s\)/m.test(cut.stderr) && !/EPIPE|^\s+at /m.test(cut.stderr), `closed pipe: status ${cut.status}, signal ${cut.signal}, stderr ${cut.stderr}`);
+});
+siteE.close();
 
 serverA.close();
 serverB.close();

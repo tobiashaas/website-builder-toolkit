@@ -1,0 +1,4 @@
+/* slop-lint-disable-next-line legacy markup. */
+.a { transition: all 1s; }
+/* slop-lint-disable-next-line css/transition-al, design/heavy-weight */
+.b { transition: all 1s; font-weight: 900; }

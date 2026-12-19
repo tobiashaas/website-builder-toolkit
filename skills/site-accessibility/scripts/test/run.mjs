@@ -6,7 +6,9 @@
 // checks ratios, pass/fail, suggestions and exit codes.
 // Usage: node scripts/test/run.mjs
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -200,6 +202,99 @@ test('text matrix output names pairs and summary', () => {
   const r = run(['--brand', fx('brand.md')]);
   assert(/FAIL\s+Muted on Sand/.test(r.stdout) && /4 of 8 pair\(s\) fail AA/.test(r.stdout), r.stdout);
 });
+
+// ---------------- roles the script does not know, hex without "#" ----------------
+test('roles with underscores and plurals are checked; unknown roles are listed as not checked', () => {
+  const r = run(['--brand', fx('brand-roles.md'), '--format', 'json']);
+  const pairs = r.json.results.map((x) => `${x.fg}/${x.bg}`);
+  for (const want of ['Caption/Paper', 'Headline/Wall', 'Ink/Wall', 'Signal/Paper']) assert(pairs.includes(want), `${want} not checked: ${pairs.join(' ')}`);
+  assert(r.json.results.find((x) => x.fg === 'Signal').kind === 'ui', 'Signal (role buttons) is not a UI pair');
+  assert(r.json.skipped.map((c) => c.name).join() === 'Muted,Card' && r.json.summary.skipped === 2, JSON.stringify(r.json.skipped));
+  assert(r.status === 1 && !r.json.results.find((x) => x.fg === 'Caption' && x.bg === 'Paper').pass, 'Caption on Paper (2.32:1) must fail');
+  assert(/2 color\(s\) not checked/.test(r.stderr) && /Muted, Card/.test(r.stderr), r.stderr);
+});
+test('text output names the colors that were not checked', () => {
+  const r = run(['--brand', fx('brand-roles.md')]);
+  assert(/not checked  Muted \(#999999, role "muted"\)/.test(r.stdout) && /not checked  Card \(#F5F5F5, no role\)/.test(r.stdout), r.stdout);
+  assert(/pair\(s\) fail AA; 2 color\(s\) not checked/.test(r.stdout), r.stdout);
+});
+test('a profile where every role is known lists nothing as not checked', () => {
+  const r = run(['--brand', fx('brand.md'), '--format', 'json']);
+  assert(r.json.skipped.length === 0 && r.json.summary.skipped === 0 && r.stderr === '', `${JSON.stringify(r.json.skipped)} ${r.stderr}`);
+  assert(!/not checked/.test(run(['--brand', fx('brand.md')]).stdout), 'text output mentions "not checked"');
+});
+test('hex without quotes and without "#": leading zeros survive', () => {
+  const r = run(['--brand', fx('brand-hex.md'), '--format', 'json']);
+  const got = r.json.results.map((x) => `${x.fg} ${x.fgHex}`).join(', ');
+  assert(got === 'Nacht #001122, Schwarz #000000, Kohle #112233', got);
+  assert(r.status === 0, `exit ${r.status}`);
+});
+
+// ---------------- output larger than the pipe buffer ----------------
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'contrast-'));
+const big = path.join(tmp, 'brand.md');
+{
+  const grey = (n) => `#${n.toString(16).padStart(2, '0').repeat(3)}`;
+  const colors = [];
+  for (let i = 0; i < 20; i++) colors.push(`  - { name: Text ${i + 1}, hex: "${grey(i * 4)}", role: text }`);
+  for (let i = 0; i < 14; i++) colors.push(`  - { name: Surface ${i + 1}, hex: "${grey(255 - i * 4)}", role: surface }`);
+  fs.writeFileSync(big, `---\nname: Large palette\ncolors:\n${colors.join('\n')}\n---\n`);
+}
+test('a matrix larger than the pipe buffer arrives whole', () => {
+  const r = spawnSync(process.execPath, [cli, '--brand', big, '--format', 'json'], { encoding: 'utf8' });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch {}
+  assert(json?.results.length === 280, `JSON cut or broken at ${r.stdout.length} bytes, exit ${r.status}`);
+  assert(r.stdout.length > 100000, `only ${r.stdout.length} bytes: the test needs more than the pipe buffer`);
+  assert(r.status === 0, `exit ${r.status}`);
+});
+// Reads the first chunk, then closes the pipe, as `| head -1` does.
+const head = await new Promise((resolve) => {
+  const p = spawn(process.execPath, [cli, '--brand', big, '--format', 'json']);
+  let stderr = '';
+  p.stderr.on('data', (d) => { stderr += d; });
+  p.stdout.once('data', () => p.stdout.destroy());
+  p.on('close', (status) => resolve({ status, stderr }));
+});
+test('a reader that closes the pipe early: exit code of the run, no stack trace', () => {
+  assert(head.status === 0 && head.stderr === '', `exit ${head.status}\n${head.stderr}`);
+});
+
+// ---------------- the profile is read as written, or not at all ----------------
+const profile = (name, yaml) => { const f = path.join(tmp, name); fs.writeFileSync(f, `---\nname: Testwerk GmbH\n${yaml}---\n\n# Brand profile\n`); return f; };
+test('a color written over two lines is read, and the level after it holds', () => {
+  const r = run(['--brand', profile('two-lines.md', 'colors:\n  - { name: Tinte, hex: "#1A1A1A", role: text }   # body\n  - { name: Papier, hex: "#FAF8F5", role: surface }\n  - { name: Nebel, hex: "#C9C9C9",\n      role: text }\ncontrast: aaa\n'), '--format', 'json']);
+  const got = r.json.results.map((x) => `${x.fg} on ${x.bg} ${x.pass ? 'pass' : 'FAIL'}`).join(', ');
+  assert(got === 'Tinte on Papier pass, Nebel on Papier FAIL', got);
+  assert(r.json.level === 'aaa' && r.status === 1, `level ${r.json.level}, exit ${r.status}`);
+});
+test('a color list in brackets over several lines is read in full', () => {
+  const r = run(['--brand', profile('brackets.md', 'colors: [\n  { name: Tinte, hex: "#1A1A1A", role: text },\n  { name: Papier, hex: "#FAF8F5", role: surface },   # light\n  { name: Tanne, hex: #1E4D3A, role: accent },\n]\n'), '--format', 'json']);
+  assert(r.json.results.length === 2 && r.json.skipped.length === 0 && r.status === 0, `${r.json.results.length} pair(s), exit ${r.status}`);
+});
+test('a line that cannot be placed: exit 2 with file and line, nothing is checked', () => {
+  const r = run(['--brand', profile('continued.md', 'colors:\n  - { name: Tinte, hex: "#1A1A1A", role: text }\n  - { name: Papier, hex: "#FAF8F5", role: surface }\noffer: Wir bauen Küchen\n  nach Maß.\ncontrast: aaa\n')]);
+  assert(r.status === 2 && r.stdout === '' && /continued\.md: line 7: cannot place "nach Maß\."/.test(r.stderr), `exit ${r.status}\n${r.stdout}${r.stderr}`);
+});
+test('contrast: a value that is no level is an error, not AA', () => {
+  const r = run(['--brand', profile('level.md', 'colors:\n  - { name: Tinte, hex: "#1A1A1A", role: text }\n  - { name: Papier, hex: "#FAF8F5", role: surface }\ncontrast: aa+\n')]);
+  assert(r.status === 2 && /level\.md: contrast: "aa\+" is not one of aa, aaa/.test(r.stderr), `exit ${r.status}\n${r.stderr}`);
+});
+test('colors written on their own are checked; colors as a map are an error', () => {
+  const r = run(['--brand', profile('plain.md', 'colors:\n  - "#1A1A1A"\n  - "#FAF8F5"\n'), '--format', 'json']);
+  assert(r.json.mode === 'all-pairs' && r.json.results.length === 1 && r.status === 0, `${r.json.mode}, ${r.json.results.length} pair(s), exit ${r.status}`);
+  const m = run(['--brand', profile('map.md', 'colors:\n  tinte: "#1A1A1A"\n  papier: "#FAF8F5"\n')]);
+  assert(m.status === 2 && /map\.md: colors: expected a list/.test(m.stderr), `exit ${m.status}\n${m.stderr}`);
+});
+// contrast.mjs and slop-lint.mjs read the same profile: the parser is a copy and has to stay one.
+test('the profile parser is the same as in slop-lint.mjs', () => {
+  const other = path.join(here, '..', '..', '..', 'site-audit', 'scripts', 'slop-lint.mjs');
+  if (!fs.existsSync(other)) return console.log('      skipped: site-audit is not installed next to this skill');
+  const parser = (file) => { const s = fs.readFileSync(file, 'utf8'); const a = s.indexOf('function stripYamlComment('); return s.slice(a, s.indexOf('\n}\n', s.indexOf('function parseYaml(')) + 3); };
+  const [mine, theirs] = [parser(cli), parser(other)];
+  assert(mine.length > 2000 && mine === theirs, 'the two copies differ: copy the block from stripYamlComment to the end of parseYaml from one file to the other');
+});
+fs.rmSync(tmp, { recursive: true, force: true });
 
 // ---------------- usage errors ----------------
 for (const args of [['#zzz', '#fff'], ['#000', '#fff', '--level', 'a'], ['#000', '--kind', 'huge'], ['--nope'], ['#000', '#fff', '#111']]) {

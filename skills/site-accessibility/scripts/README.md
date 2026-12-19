@@ -48,7 +48,7 @@ node <skills>/site-accessibility/scripts/contrast.mjs --brand website-builder/br
 node <skills>/site-accessibility/scripts/contrast.mjs            # same, with website-builder/brand.md found in this folder or a parent
 ```
 
-Reads `colors` from the YAML front matter of the brand profile (`- { name, hex, role }`, same parser as slop-lint) and checks:
+Reads `colors` from the YAML front matter of the brand profile (`- { name, hex, role }`) and checks:
 
 | Foreground role contains | Background role contains | Checked at |
 | --- | --- | --- |
@@ -58,6 +58,16 @@ Reads `colors` from the YAML front matter of the brand profile (`- { name, hex, 
 If the profile has no text role or no surface role, every pair of colors is checked at text level, so expect failures between colors that never meet; name the roles to get a useful matrix. Auto-detection follows the slop-lint convention: the nearest `website-builder/` folder upwards with a `brand.md` or `setup.md`; `brand: none` in `setup.md` switches it off; `brand: other.md` points elsewhere in the folder.
 
 An accent that is also used as link or button text belongs in the text check: give it a role such as `accent, link`.
+
+The words are matched one by one; `_` counts as a space and a plural `s` is ignored, so `text_muted`, `headings` and `backgrounds` are found. A color whose role names none of the words (`muted`, `success`, `card`, no role at all) is in no pair. The report lists it as `not checked` (`skipped` in JSON, and a note on stderr). A color left out is not a color that passed: give it a role with one of the words and run again.
+
+The front matter is read by the same parser as in slop-lint (a copy; the tests compare the two): `key: value`, nested maps, `- item` lists, `[ ]` and `{ }` on one line or over several, `>` and `|` texts, quotes and `#` comments. Nothing in it is dropped silently. The run ends with exit 2 and a message that names the file and the line or value when
+
+- a line cannot be placed: a plain value that goes on in the next line, an indent that fits no key, a bracket or quote that is not closed, a key given twice, a list that starts in the line of a list item (`- - a`);
+- `colors` is not a list, or a color cannot be parsed;
+- `contrast` holds something other than `aa` or `aaa`.
+
+A list item that is a color on its own (`- "#1E4D3A"`) is checked as a color without name and role. An item without a color value (the empty rows of the template) is left out.
 
 ## Options
 
@@ -82,9 +92,9 @@ Text pairs that pass with dark text on a fill of relative luminance 0.18 to 0.37
 
 ## Output and exit codes
 
-`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, midFill?, suggestions? }], summary: { checked, failed } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured.
+`--format json` prints `{ tool, version, level, [brand, mode], results: [{ fg, bg, fgHex, bgHex, kind, ratio, ratioText, checks: { aaNormal, aaLarge, aaaNormal, aaaLarge, ui }, required: { check, min }, pass, composited?, midFill?, suggestions? }], [skipped: [{ name, color, role }]], summary: { checked, failed, [skipped] } }`. `fgHex` and `bgHex` are the composited, opaque colors that were measured. `skipped` (brand matrix only) holds the colors that are in no pair because their role is not recognised.
 
-Exit codes: `0` every checked pair passes the required level, `1` at least one fails, `2` usage error (bad color, option or brand file; no colors and no brand profile found).
+Exit codes: `0` every checked pair passes the required level, `1` at least one fails, `2` usage error (bad color or option; a brand profile that cannot be read as written or lists fewer than two colors; no colors and no brand profile found). Colors that were not checked do not change the exit code; read the summary line or `summary.skipped`.
 
 ## Tests
 
@@ -99,4 +109,4 @@ Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color synt
 - Measures colors, not pages. Text over images, gradients, `mix-blend-mode`, filters and opacity on parent elements must be sampled from the render and passed in.
 - `oklch()` colors outside sRGB are clipped to it, with a note. `color(display-p3 …)`, `oklab()` and named colors other than black and white are not parsed. Convert them first.
 - Large text is a size decision the script can't see; pass `--kind large` only when the text is ≥ 24 px, or ≥ 18.66 px and bold.
-- Role detection is by keyword. Unusual role names fall back to the all-pairs matrix.
+- Role detection is by keyword. A color with a role the script does not know is listed as not checked, never guessed. The all-pairs matrix is used only when the profile has no text role or no surface role at all.

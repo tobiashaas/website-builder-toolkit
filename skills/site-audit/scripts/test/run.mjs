@@ -5,8 +5,9 @@
 // Test runner for slop-lint: runs the CLI on fixtures and checks rule ids, counts and exit codes.
 // Usage: node scripts/test/run.mjs
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,11 +16,55 @@ const lint = path.join(here, '..', 'slop-lint.mjs');
 const fx = (p) => path.join(here, 'fixtures', p);
 const brand = fx('brand.md');
 
-function run(args, cwd = here) {
-  const r = spawnSync(process.execPath, [lint, ...args, '--format', 'json'], { cwd, encoding: 'utf8' });
-  if (r.status === 2 || !r.stdout) throw new Error(`CLI failed (${r.status}): ${r.stderr}`);
-  return { ...JSON.parse(r.stdout), status: r.status };
+// partial: the run may end with exit 2 after it linted what it could read; its result is still returned.
+function run(args, cwd = here, partial = false) {
+  const r = spawnSync(process.execPath, [lint, ...args, '--format', 'json'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  if ((r.status === 2 && !partial) || !r.stdout) throw new Error(`CLI failed (${r.status}): ${String(r.stderr || r.error || '').slice(0, 2000)}`);
+  return { ...JSON.parse(r.stdout), status: r.status, stderr: r.stderr };
 }
+// Text output: the line that says a brand profile was parsed is not part of the JSON.
+const text = (args) => spawnSync(process.execPath, [lint, ...args], { cwd: here, encoding: 'utf8' }).stdout;
+const places = (r) => r.findings.map((x) => `${x.line}:${x.column} ${x.rule}`).join(', ');
+const unique = (r) => new Set(r.findings.map((x) => `${x.file}:${x.line}:${x.column} ${x.rule}`)).size === r.findings.length;
+
+// Trees that cannot be kept as fixtures (folders that start with a dot, links, missing read permission, a large file)
+// are built in a temp folder and removed when the runner ends.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'slop-lint-test-'));
+const TELL = '.a { transition: all 1s; }\n';
+const put = (rel, content = TELL) => { const p = path.join(tmp, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, content); return p; };
+for (const d of ['src', '.agents/skills/site-audit', '.claude/skills/site-audit', '.output/public', '_site', 'out', 'storybook-static']) put(`walk/${d}/a.css`);
+put('links/site/a.css');
+let links = true;
+try {
+  for (const name of ['loop1', 'loop2']) fs.symlinkSync('.', path.join(tmp, 'links/site', name), 'dir');
+  fs.symlinkSync('site', path.join(tmp, 'links/current'), 'dir');
+  fs.symlinkSync('a.css', path.join(tmp, 'links/site/b.css'), 'file');
+  // Not named in the note: a link that points nowhere, one to a file type that is not checked, one in a skipped folder.
+  fs.symlinkSync('gone.css', path.join(tmp, 'links/site/dead.css'), 'file');
+  fs.symlinkSync('a.css', path.join(tmp, 'links/site/picture.png'), 'file');
+  fs.symlinkSync('site', path.join(tmp, 'links/.cache'), 'dir');
+} catch { links = false; }
+put('locked/src/a.css'); put('locked/closed/a.css'); put('unreadable/a.css'); put('unreadable/b.css');
+let closed = false;
+try {
+  fs.chmodSync(path.join(tmp, 'locked/closed'), 0); fs.chmodSync(path.join(tmp, 'unreadable/a.css'), 0);
+  try { fs.readdirSync(path.join(tmp, 'locked/closed')); } catch { closed = true; }
+} catch { /* no permission bits here */ }
+// 40,000 times a "<" that no ">" follows, on one line: took 14 s when every one of them was scanned to the end of the block.
+const stray = put('slow/stray.html', `<p>${'a < b '.repeat(40000)}</p>\n`);
+const many = put('pipe/many.css', Array.from({ length: 6000 }, (_, i) => `.a${i} { transition: all 1s; }\n`).join(''));
+process.on('exit', () => {
+  for (const p of ['locked/closed', 'unreadable/a.css']) try { fs.chmodSync(path.join(tmp, p), 0o700); } catch { /* gone already */ }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+// A reader that stops after the first chunk (as "| head -1" does): resolves with the exit code and what came on stderr.
+const leaveEarly = (args) => new Promise((done) => {
+  const child = spawn(process.execPath, [lint, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let err = '';
+  child.stderr.on('data', (d) => { err += d; });
+  child.stdout.once('data', () => child.stdout.destroy());
+  child.on('close', (code) => done({ code, err }));
+});
 
 const cases = [
   { name: 'html tells', args: [fx('tells/landing.html')], status: 1,
@@ -111,9 +156,86 @@ const cases = [
   { name: 'clean fixtures: zero findings', args: [fx('clean')], status: 0, total: 0 },
   { name: 'clean fixtures with brand + adapters: zero errors', args: [fx('clean'), '--brand', brand, '--adapter', 'tailwind'], status: 0, errors: 0 },
   { name: 'clean German file with brand', args: [fx('clean/termine-de.md'), '--brand', brand], status: 0, total: 0 },
+  { name: 'directives: a group name with a digit (a11y) disables that group only', args: [fx('directives/group.html')],
+    count: { 'copy/hype-word': 2, 'copy/exclamation': 1, 'a11y/img-alt': 0 } },
+  { name: 'directives: text after "--" or ":" is the reason, not a rule list', args: [fx('directives/reason.css')],
+    check: (r) => places(r) === '6:39 design/heavy-weight, 7:18 css/transition-all' },
+  { name: 'directives: disable-file with one id and a reason disables that rule only', args: [fx('directives/reason.html'), '--brand', brand],
+    expect: ['brand/off-palette-color', 'brand/off-brand-font', 'brand/banned-word'], absent: ['copy/exclamation'] },
+  { name: 'directives: text that is no rule id disables nothing and is reported', args: [fx('directives/unknown.css')],
+    count: { 'file/unknown-directive': 2, 'css/transition-all': 2, 'design/heavy-weight': 0 },
+    check: (r) => { const u = r.findings.filter((x) => x.rule === 'file/unknown-directive');
+      return u.every((x) => x.severity === 'warn') && u[0].line === 1 && /"legacy markup\.".*disables nothing/.test(u[0].message) && u[1].line === 3 && /"css\/transition-al"/.test(u[1].message); } },
+  { name: 'directives: a name in prose, inline code or a fence is no directive', args: [fx('directives/prose.md'), fx('directives/prose.html')],
+    count: { 'copy/greeting-headline': 2, 'copy/hype-word': 3, 'copy/exclamation': 1, 'a11y/img-alt': 1, 'file/unknown-directive': 0 } },
+  { name: 'directives: ranges are kept per rule id', args: [fx('directives/ranges.css')],
+    check: (r) => places(r) === '6:39 design/heavy-weight, 8:18 css/transition-all' },
+  { name: 'brand profile: lists over several lines and block scalars are read', args: [fx('profile/page.html'), '--brand', fx('profile/multiline.md')],
+    count: { 'brand/banned-word': 1, 'brand/banned-phrase': 1, 'brand/claim-never': 1, 'brand/off-brand-font': 1, 'brand/off-palette-color': 1 },
+    check: () => /parsed, 2 banned words, 1 banned phrases, 1 claims never, 1 colors, 2 fonts\./.test(text([fx('profile/multiline.md'), '--brand', fx('profile/multiline.md')])) },
+  { name: 'brand profile: a text over several lines in the line of a list item ends before the next key of that item', args: [fx('profile/page.html'), '--brand', fx('profile/block-item.md')],
+    count: { 'brand/off-palette-color': 0, 'brand/off-brand-font': 0 },
+    check: () => /parsed, 0 banned words, 0 banned phrases, 0 claims never, 2 colors, 1 fonts\./.test(text([fx('profile/block-item.md'), '--brand', fx('profile/block-item.md')])) },
+  { name: 'brand profile: a list inside a list item is a usage error with file and line', args: [fx('profile/page.html'), '--brand', fx('profile/nested-list.md')],
+    usageError: /nested-list\.md: line 4: cannot place "- - Synergie"/ },
+  { name: 'brand profile: a line the parser cannot place is a usage error with file and line', args: [fx('profile/page.html'), '--brand', fx('profile/continued.md')],
+    usageError: /continued\.md: line 4: cannot place "never on body text"/ },
+  { name: 'brand profile: a key that is nearly a read key is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/near-miss.md')],
+    usageError: /near-miss\.md: key "Banned-Word": did you mean "banned_words"\?/ },
+  { name: 'brand profile: unknown address value is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/value-address.md')],
+    usageError: /address: "formal" is not one of Sie, du, you/ },
+  { name: 'brand profile: unknown gendering value is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/value-gendering.md')],
+    usageError: /gendering: "keine" is not one of none, colon, star, pair, neutral/ },
+  { name: 'brand profile: unknown motion value is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/value-motion.md')],
+    usageError: /motion: "off" is not one of none, subtle, expressive/ },
+  { name: 'brand profile: comments after values, hex without "#", fonts as a map of roles', args: [fx('profile/page.html'), '--brand', fx('profile/comments.md')],
+    count: { 'brand/gendering': 1, 'brand/motion-none': 1, 'brand/banned-word': 1, 'brand/address-du': 1, 'brand/off-brand-font': 1, 'brand/off-palette-color': 1 },
+    check: () => /parsed, 1 banned words, 0 banned phrases, 0 claims never, 2 colors, 2 fonts\./.test(text([fx('profile/comments.md'), '--brand', fx('profile/comments.md')])) },
+  { name: 'brand profile: a value under hex that is no hex color is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/bad-hex.md')],
+    usageError: /colors: "1E4D3" is not a hex color/ },
+  { name: 'brand profile: a list item with ": " stays one text', args: [fx('profile/colon.html'), '--brand', fx('profile/colon-items.md')],
+    check: (r) => places(r) === '1:26 brand/banned-phrase, 1:55 brand/claim-never' },
+  { name: 'brand profile: a profile without any key is a usage error', args: [fx('profile/page.html'), '--brand', fx('profile/empty.md')],
+    usageError: /empty\.md: no key found/ },
+  { name: 'long lines: prose, JSON values and HTML are linted, positions are those of the file', args: [fx('long/long.md'), fx('long/long.json'), fx('long/pretty.html')], status: 1,
+    count: { 'copy/hype-word': 6, 'copy/greeting-headline': 2, 'a11y/img-alt': 1, 'file/minified-skipped': 0 },
+    check: (r) => places({ findings: r.findings.filter((x) => x.file.endsWith('pretty.html')) }) === '5:5 copy/greeting-headline, 7:1 a11y/img-alt, 8:5 copy/hype-word' },
+  { name: 'long lines: a skipped line in a CSS file gets a finding that names it', args: [fx('long/blob.css')],
+    count: { 'file/minified-skipped': 1, 'css/transition-all': 1 },
+    check: (r) => { const m = r.findings.find((x) => x.rule === 'file/minified-skipped'); return m.line === 2 && /^Line skipped .*: 2073 characters \(limit 2000\)\.$/.test(m.message); } },
+  { name: 'config: a finding of the engine set to "off" is not reported', args: [fx('long/blob.css'), fx('long/mostly-long.css'), fx('directives/unknown.css'), '--config', fx('meta-off.json')],
+    count: { 'file/minified-skipped': 0, 'file/unknown-directive': 0, 'css/transition-all': 3 } },
+  { name: 'long lines: a skipped file says how many lines are long', args: [fx('long/mostly-long.css')], total: 1,
+    check: (r) => /^File skipped .*: 1 of 3 lines are longer than 2000 characters\.$/.test(r.findings[0].message) },
+  { name: 'mentions: bold labels and inch marks do not hide copy', args: [fx('mentions/labels.md'), fx('mentions/inch.txt')], status: 1,
+    count: { 'copy/hype-word': 7 }, check: (r) => r.findings.every((x) => !(x.file.endsWith('labels.md') && x.line === 7)) },
+  { name: 'mentions: brand rules also apply inside emphasis and quotes', args: [fx('mentions/gender-star.md'), '--brand', brand, '--lang', 'de'],
+    count: { 'brand/gendering': 2, 'brand/banned-word': 1, 'brand/address-du': 1, 'brand/banned-phrase': 2, 'brand/claim-never': 1 } },
+  { name: 'entities, soft hyphens, no-break spaces and inline tags (German, brand)', args: [fx('entities/de.html'), '--brand', brand],
+    count: { 'brand/banned-word': 2, 'brand/banned-phrase': 3, 'brand/claim-never': 1 }, check: unique },
+  { name: 'entities, <wbr> and inline tags (English)', args: [fx('entities/en.html')],
+    count: { 'copy/greeting-headline': 1, 'copy/ai-phrase': 1, 'copy/hype-word': 6 }, check: unique },
+  { name: 'tailwind: outline removed behind a variant, also in @apply and className', args: [fx('tells/outline.html'), fx('tells/outline.css'), fx('tells/outline.jsx')],
+    count: { 'a11y/outline-none': 6 } },
+  { name: 'walk: hidden folders and output folders are skipped, a named one is linted', args: ['.'], cwd: path.join(tmp, 'walk'),
+    count: { 'css/transition-all': 1 },
+    check: (r) => r.filesScanned === 1 && r.findings[0].file === 'src/a.css' && run(['.agents', '_site'], path.join(tmp, 'walk')).filesScanned === 2 },
+  { name: 'walk: linked folders and files are not followed (no endless walk, no file twice) and are named on stderr', skip: !links && 'no symbolic links here',
+    args: [path.join(tmp, 'links')], count: { 'css/transition-all': 1 }, check: (r) => r.filesScanned === 1,
+    stderr: /4 symbolic link\(s\) not followed: \S*links\/current, \S*links\/site\/b\.css, \S*links\/site\/loop1, \S*links\/site\/loop2 \(name a link/ },
+  { name: 'walk: a link named as a path is followed', skip: !links && 'no symbolic links here',
+    args: [path.join(tmp, 'links/current')], count: { 'css/transition-all': 1 }, check: (r) => r.filesScanned === 1 && /links\/current\/a\.css$/.test(r.findings[0].file) },
+  { name: 'walk: a folder that cannot be read is reported, the rest is linted, exit 2', skip: !closed && 'read permission cannot be taken away here',
+    args: [path.join(tmp, 'locked')], status: 2, count: { 'css/transition-all': 1 }, stderr: /cannot read folder .*closed/ },
+  { name: 'a file that cannot be read: exit 2', skip: !closed && 'read permission cannot be taken away here',
+    args: [path.join(tmp, 'unreadable')], status: 2, count: { 'file/read-error': 1, 'css/transition-all': 1 }, stderr: /cannot read .*a\.css/ },
+  { name: 'a long line with many "<" in the text is linted in linear time', args: [stray],
+    count: { 'file/minified-skipped': 0 }, check: () => { const t = Date.now(); run([stray]); return Date.now() - t < 5000; } },
+  { name: 'pipe: large output arrives whole, a reader that leaves early gets no stack trace', args: [many],
+    count: { 'css/transition-all': 6000 }, check: async () => { const r = await leaveEarly([many]); return r.code === 0 && r.err === ''; } },
 ];
 
-let failed = 0;
+let failed = 0, skipped = 0;
 // Script paths in the docs: one spelling, and the file exists. Test runs (scripts/test/run.mjs) are for this repository only.
 {
   const root = path.join(here, '..', '..', '..', '..');
@@ -127,9 +249,10 @@ let failed = 0;
   console.log(`${bad.length ? 'FAIL' : 'ok  '}  docs: script paths${bad.length ? `\n      ${bad.join('\n      ')}` : ''}`);
 }
 for (const c of cases) {
+  if (c.skip) { skipped++; console.log(`skip  ${c.name} (${c.skip})`); continue; }
   const problems = [];
   let r;
-  try { r = run(c.args, c.cwd); if (c.usageError) problems.push('expected a usage error'); }
+  try { r = run(c.args, c.cwd, c.status === 2); if (c.usageError) problems.push('expected a usage error'); }
   catch (e) { if (!c.usageError || !c.usageError.test(e.message)) problems.push(e.message); }
   if (c.usageError) r = null;
   if (r) {
@@ -143,10 +266,12 @@ for (const c of cases) {
     if (c.status !== undefined && r.status !== c.status) problems.push(`exit ${r.status}, expected ${c.status}`);
     if (c.total !== undefined && r.findings.length !== c.total) problems.push(`expected ${c.total} findings, got ${r.findings.length}: ${ids.join(', ')}`);
     if (c.errors !== undefined && r.summary.error !== c.errors) problems.push(`expected ${c.errors} errors, got ${r.summary.error}`);
-    if (c.check && !c.check(r)) problems.push('custom check failed');
+    if (c.stderr && !c.stderr.test(r.stderr)) problems.push(`stderr does not match ${c.stderr}: ${r.stderr.trim()}`);
+    // A check that throws (it reads a finding that is not there) has failed, too.
+    if (c.check && !(await Promise.resolve().then(() => c.check(r)).catch(() => false))) problems.push('custom check failed');
   }
   if (problems.length) { failed++; console.log(`FAIL  ${c.name}\n      ${problems.join('\n      ')}`); }
   else console.log(`ok    ${c.name}`);
 }
-console.log(`\n${cases.length - failed}/${cases.length} passed`);
+console.log(`\n${cases.length - skipped - failed}/${cases.length - skipped} passed${skipped ? `, ${skipped} skipped` : ''}`);
 process.exit(failed ? 1 : 0);

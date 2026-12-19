@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Many findings fixture</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; }
+  main { padding: 16px; }
+  .pale { color: #c8c8c8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Many findings fixture</h1>
+  <!-- 280 rows, each with its own class: a pale text and an image without alt. That is 560 findings,
+       a report of about 190 KB: three times what a pipe holds (64 KiB). -->
+  <script>
+    for (let i = 1; i <= 280; i++) {
+      document.currentScript.insertAdjacentHTML('beforebegin', `<p class="pale row-${i}">Pale gray text in row ${i}, too light on white.</p><img class="shot-${i}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='24'/%3E" width="40" height="24">`);
+    }
+  </script>
+</main>
+</body>
+</html>

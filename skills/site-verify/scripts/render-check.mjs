@@ -9,7 +9,7 @@
 //
 //   node scripts/render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
 //        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
-//        [--wait 3000] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
+//        [--wait 3000] [--timeout 30] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +21,9 @@ const VERSION = '0.1.0';
 const DEFAULT_WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920]; // 320 px is the WCAG 1.4.10 reflow minimum
 const START_TIMEOUT = 30000;
 const LOAD_TIMEOUT = 45000;
+const NAV_TIMEOUT = 30; // seconds a page may take to answer; --timeout changes it
+const CDP_TIMEOUT = 120000; // one CDP command; without a limit a page that is stuck in a script holds the run for ever
+const CSS_EFFECT_TIMEOUT = 600000; // the CSS effect probe is one command and takes minutes on a large page
 const CONTRAST_CAP = 300;
 const SHOT_MAX_HEIGHT = 16000;
 const REVEAL_MIN = 3; // elements that fade in on scroll before it is a finding
@@ -75,13 +78,13 @@ function usage(msg) {
   if (msg) process.stderr.write(`render-check: ${msg}\n`);
   process.stderr.write(`usage: node render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--level aa|aaa]
-       [--wait <ms>] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
+       [--wait <ms>] [--timeout <seconds>] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
 `);
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, level: 'aa', wait: 3000, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
+  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, level: 'aa', wait: 3000, timeout: NAV_TIMEOUT, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) usage(`${t} needs a value`); return v; };
@@ -94,6 +97,7 @@ function parseArgs(argv) {
     else if (t === '--reduced-motion') a.reducedMotion = true;
     else if (t === '--level') { a.level = val().toLowerCase(); if (!['aa', 'aaa'].includes(a.level)) usage('--level is aa or aaa'); }
     else if (t === '--wait') { a.wait = Number(val()); if (!Number.isFinite(a.wait) || a.wait < 0) usage('--wait takes milliseconds'); }
+    else if (t === '--timeout') { a.timeout = Number(val()); if (!(a.timeout > 0 && a.timeout <= 3600)) usage('--timeout takes seconds, above 0 and up to 3600'); }
     else if (t === '--chrome') a.chrome = val();
     else if (t === '--direction') a.direction = val();
     else if (t === '--layout-shift') a.layoutShift = true;
@@ -159,21 +163,49 @@ function findChrome(explicit) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The Chrome this run started is ended and its profile folder removed on every way out: normal end, error,
+// time limit and signal. endChrome does that. stopping: a signal or an error is ending the run early; what set it
+// ends Chrome and this process, everything else stays quiet.
+let endChrome = async () => {};
+let stopping = false;
+
 async function launchChrome(bin) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-'));
   const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'];
   if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.unshift('--no-sandbox');
-  const proc = spawn(bin, args, { stdio: 'ignore' });
-  let exited = false;
+  let proc;
+  // stderr is a pipe because Chrome's helper processes share it: it closes ('close') when the last of them is gone.
+  try { proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) {
+    fs.rmSync(profile, { recursive: true, force: true });
+    throw new Error(`Chrome could not be started: ${e.message}`);
+  }
+  if (proc.stderr) proc.stderr.resume();
+  let exited = false, closed = false, startError = null;
   proc.on('exit', () => { exited = true; });
-  const cleanup = async () => {
+  proc.on('close', () => { closed = true; });
+  // A path that is no program or may not be run comes back as an 'error' event; without a listener that is an uncaught exception.
+  proc.on('error', (e) => { if (proc.pid === undefined) { startError = e; exited = closed = true; } });
+  const until = (ev, ms) => new Promise((res) => { if (ev === 'exit' ? exited : closed) return res(); const t = setTimeout(res, ms); proc.once(ev, () => { clearTimeout(t); res(); }); });
+  let ended = null;
+  const cleanup = () => (ended ||= (async () => {
+    // Chrome has to be gone first, helper processes included: while they shut down they still write into the profile,
+    // and a folder that is removed too early comes back.
     try { proc.kill(); } catch {}
+    await until('exit', 5000);
+    if (!exited) { try { proc.kill('SIGKILL'); } catch {} await until('exit', 2000); }
+    await until('close', 2000);
     for (let i = 0; i < 10; i++) {
       try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(300); }
     }
-  };
+  })());
+  endChrome = cleanup;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => {
+    stopping = true;
+    // No handler is left by now (once), so the same signal ends this process the way it would have without one.
+    cleanup().then(() => (process.platform === 'win32' ? process.exit(130) : process.kill(process.pid, sig)));
+  });
   // Chrome writes the chosen port into DevToolsActivePort; startup can take more than 10 s.
   const portFile = path.join(profile, 'DevToolsActivePort');
   const t0 = Date.now();
@@ -189,30 +221,45 @@ async function launchChrome(bin) {
     await sleep(250);
   }
   await cleanup();
-  throw new Error(`Chrome did not open its debugging port within ${START_TIMEOUT / 1000} s (${bin})`);
+  throw new Error(startError ? `Chrome could not be started: ${startError.message}` : `Chrome did not open its debugging port within ${START_TIMEOUT / 1000} s (${bin})`);
 }
 
-// Minimal CDP client over one browser WebSocket, flat sessions.
+// Minimal CDP client over one browser WebSocket, flat sessions. Every call ends: with its answer, at its time limit,
+// or when the tab crashed or the connection is lost because the browser ended or was killed.
 async function connect(wsUrl) {
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', () => rej(new Error('CDP WebSocket failed')), { once: true }); });
   let id = 0;
   const pending = new Map();
   const listeners = new Set();
+  let lost = null; // the error every call and wait gets once the tab crashed or the connection is gone; neither answers any more
+  let drop;
+  const dropped = new Promise((_, rej) => { drop = rej; });
+  dropped.catch(() => {});
+  const fail = (i, err) => { const p = pending.get(i); if (!p) return; pending.delete(i); clearTimeout(p.timer); p.rej(err); };
+  const end = (why) => { if (lost) return; lost = new Error(why); for (const i of [...pending.keys()]) fail(i, lost); drop(lost); };
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(typeof e.data === 'string' ? e.data : Buffer.from(e.data).toString());
     if (m.id && pending.has(m.id)) {
-      const { res, rej } = pending.get(m.id);
+      const { res, rej, timer } = pending.get(m.id);
       pending.delete(m.id);
+      clearTimeout(timer);
       if (m.error) rej(new Error(`${m.error.message}${m.error.data ? ` (${m.error.data})` : ''}`)); else res(m.result);
-    } else if (m.method) for (const l of listeners) l(m);
+    } else if (m.method) {
+      if (m.method === 'Inspector.targetCrashed') end('the tab with the page crashed');
+      for (const l of listeners) l(m);
+    }
   });
-  const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
+  ws.addEventListener('close', () => end('Chrome ended or closed the connection before the check was done'));
+  const send = (method, params = {}, sessionId, limit = CDP_TIMEOUT) => new Promise((res, rej) => {
+    if (lost) return rej(lost);
     const i = ++id;
-    pending.set(i, { res, rej });
+    const timer = setTimeout(() => fail(i, Object.assign(new Error(`Chrome did not answer ${method} within ${limit / 1000} s (the page may be stuck in a script)`), { timedOut: true })), limit);
+    pending.set(i, { res, rej, timer });
     ws.send(JSON.stringify(sessionId ? { id: i, method, params, sessionId } : { id: i, method, params }));
   });
-  return { send, on: (fn) => listeners.add(fn), off: (fn) => listeners.delete(fn), close: () => ws.close() };
+  // wait: a pause that ends at once, with that error, when that happens.
+  return { send, wait: (ms) => Promise.race([sleep(ms), dropped]), on: (fn) => listeners.add(fn), off: (fn) => listeners.delete(fn), close: () => ws.close() };
 }
 
 // ---------------------------------------------------------------------------
@@ -881,12 +928,12 @@ function shiftRecorder() {
   }).observe({ type: 'layout-shift', buffered: true });
 }
 
-async function checkLayoutShift(cdp, url, width) {
+async function checkLayoutShift(cdp, url, width, timeout) {
   const findings = [];
   const add = (severity, selector, detail) => findings.push({ width, check: 'layout-shift', severity, selector, detail });
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  const s = (m, p) => cdp.send(m, p, sessionId);
+  const s = (m, p, limit) => cdp.send(m, p, sessionId, limit);
   let loaded = false;
   const onEvent = (m) => {
     if (m.sessionId !== sessionId) return;
@@ -902,11 +949,11 @@ async function checkLayoutShift(cdp, url, width) {
     await s('Network.setCacheDisabled', { cacheDisabled: true });
     await s('Network.emulateNetworkConditions', SLOW_4G);
     await s('Page.addScriptToEvaluateOnNewDocument', { source: `(${shiftRecorder})()` });
-    const nav = await s('Page.navigate', { url });
+    const nav = await s('Page.navigate', { url }, timeout * 1000).catch((e) => { if (!e.timedOut) throw e; return { errorText: `no answer within ${timeout} s` }; });
     if (nav.errorText) { add('manual', 'html', `slow load failed: ${nav.errorText}`); return findings; }
     const t0 = Date.now();
-    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT * 2) await sleep(100);
-    await sleep(3000); // late banners and fonts
+    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT * 2) await cdp.wait(100);
+    await cdp.wait(3000); // late banners and fonts
     const r = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => { const S = window.__rcShift; if (!S) return null; for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 30; y += innerHeight * 0.8, i++) { scrollTo({ left: 0, top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 400)); } await new Promise((r) => setTimeout(r, 2000)); return { shifts: S.shifts, fonts: S.fonts }; })()` });
     const data = r.result?.value;
     if (!data) { add('manual', 'html', 'layout shift could not be recorded on this page'); return findings; }
@@ -935,28 +982,33 @@ async function checkLayoutShift(cdp, url, width) {
     return findings;
   } finally {
     cdp.off(onEvent);
-    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+    await cdp.send('Target.closeTarget', { targetId }, undefined, 10000).catch(() => {});
   }
 }
 
 // ---------------------------------------------------------------------------
 // One width
 // ---------------------------------------------------------------------------
+// One address in two spellings is the same page: Chrome asks for http://host/ when it is given http://host.
+const sameUrl = (a, b) => { try { return new URL(a).href.split('#')[0] === new URL(b).href.split('#')[0]; } catch { return a === b; } };
+
 async function checkWidth(cdp, url, width, args, outDir) {
   const findings = [];
   const add = (check, severity, selector, detail, extra = {}) => findings.push({ width, check, severity, selector, detail, ...extra });
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  const s = (m, p) => cdp.send(m, p, sessionId);
+  const s = (m, p, limit) => cdp.send(m, p, sessionId, limit);
   const console_ = [];
   const requests = new Map();
   let loaded = false;
-  let docStatus = null;
+  const docs = new Map(); // loader id -> status and URL of the answer to a document request
+  let shown = null; // loader id of the document the main frame shows
   const onEvent = (m) => {
     if (m.sessionId !== sessionId) return;
     const p = m.params;
     switch (m.method) {
       case 'Page.loadEventFired': loaded = true; break;
+      case 'Page.frameNavigated': if (!p.frame.parentId) shown = p.frame.loaderId; break;
       case 'Runtime.exceptionThrown': {
         const d = p.exceptionDetails;
         console_.push({ kind: 'exception', text: (d.exception && d.exception.description) || d.text, where: d.url || '' });
@@ -970,7 +1022,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
         break;
       case 'Network.requestWillBeSent': requests.set(p.requestId, p.request.url); break;
       case 'Network.responseReceived':
-        if (p.type === 'Document' && docStatus === null && p.response.url.split('#')[0] === url.split('#')[0]) docStatus = p.response.status;
+        if (p.type === 'Document') docs.set(p.loaderId, { status: p.response.status, url: p.response.url });
         if (p.response.status >= 400) console_.push({ kind: 'request', text: `HTTP ${p.response.status}`, where: p.response.url });
         break;
       case 'Page.javascriptDialogOpening':
@@ -990,17 +1042,31 @@ async function checkWidth(cdp, url, width, args, outDir) {
     await s('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile });
     if (mobile) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     if (args.reducedMotion) await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    const nav = await s('Page.navigate', { url });
-    if (nav.errorText) { add('load', 'error', 'document', `navigation failed: ${nav.errorText}`); return findings; }
-    const t0 = Date.now();
-    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT) await sleep(100);
-    if (!loaded) add('load', 'warn', 'document', `load event did not fire within ${LOAD_TIMEOUT / 1000} s; measured anyway`);
-    if ([401, 403, 429].includes(docStatus) || docStatus >= 500) {
-      add('load', 'error', 'document', `the page answered HTTP ${docStatus}; nothing was measured, this is an error or block page and not the site (bot protection often blocks headless Chrome)`);
+    const nav = await s('Page.navigate', { url }, args.timeout * 1000).catch((e) => { if (!e.timedOut) throw e; return null; });
+    if (!nav) {
+      // A server that takes the connection and never answers. The widths after this one would only wait as long again.
+      args.noAnswer = true;
+      args.notMeasured.push(width);
+      add('load', 'error', 'document', `the page did not answer within ${args.timeout} s (--timeout); nothing was measured${width === args.widths.at(-1) ? '' : ', the widths after this one were not tried'}`);
       return findings;
     }
-    if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}; what was measured is the error page`);
-    await sleep(args.wait);
+    if (nav.errorText) { args.notMeasured.push(width); add('load', 'error', 'document', `navigation failed: ${nav.errorText}`); return findings; }
+    const t0 = Date.now();
+    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT) await cdp.wait(100);
+    if (!loaded) add('load', 'warn', 'document', `load event did not fire within ${LOAD_TIMEOUT / 1000} s; measured anyway`);
+    // The status that counts is the one of the document the main frame ends on: after every redirect, and however the URL was spelled.
+    const doc = docs.get(shown);
+    const docStatus = doc ? doc.status : null;
+    const moved = doc && !sameUrl(doc.url, url) ? doc.url : null;
+    if (moved && !args.finalUrl) args.finalUrl = moved;
+    const to = moved ? ` (redirected to ${moved})` : '';
+    if ([401, 403, 429].includes(docStatus) || docStatus >= 500) {
+      args.notMeasured.push(width);
+      add('load', 'error', 'document', `the page answered HTTP ${docStatus}${to}; nothing was measured, this is an error or block page and not the site (bot protection often blocks headless Chrome)`);
+      return findings;
+    }
+    if (docStatus !== null && docStatus >= 400) add('load', 'error', 'document', `the page answered HTTP ${docStatus}${to}; what was measured is the error page`);
+    await cdp.wait(args.wait);
     // Scroll through once so lazy content loads, then back to the top.
     const scroll = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${scrollThrough})()` });
     const reveal = scroll.result?.value || { revealed: [], stuck: [] };
@@ -1167,7 +1233,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
     }
     // 9. CSS effect (opt-in), after the screenshot because it touches the stylesheets. Collected per width, combined in main.
     if (args.cssEffect) {
-      const ce = await s('Runtime.evaluate', { expression: `(${cssEffectProbe})(${JSON.stringify({ patterns: args.cssEffect, cap: CSS_EFFECT_CAP, sample: CSS_EFFECT_SAMPLE, vendor: CSS_VENDOR })})`, returnByValue: true });
+      const ce = await s('Runtime.evaluate', { expression: `(${cssEffectProbe})(${JSON.stringify({ patterns: args.cssEffect, cap: CSS_EFFECT_CAP, sample: CSS_EFFECT_SAMPLE, vendor: CSS_VENDOR })})`, returnByValue: true }, CSS_EFFECT_TIMEOUT);
       if (ce.exceptionDetails) add('css-no-effect', 'manual', 'stylesheets', `CSS effect probe failed: ${String(ce.exceptionDetails.exception?.description || ce.exceptionDetails.text).split('\n')[0]}`);
       else if (ce.result.value.error) add('css-no-effect', 'manual', 'stylesheets', `CSS effect not checked: ${ce.result.value.error}`);
       else args.cssEffectRuns.push({ width, ...ce.result.value });
@@ -1175,7 +1241,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
     return findings;
   } finally {
     cdp.off(onEvent);
-    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+    await cdp.send('Target.closeTarget', { targetId }, undefined, 10000).catch(() => {});
   }
 }
 
@@ -1285,13 +1351,17 @@ function cssEffectFindings(runs, patterns) {
 // ---------------------------------------------------------------------------
 const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'image-alt', 'image-priority', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
 const countBy = (fs_) => ({ error: fs_.filter((f) => f.severity === 'error').length, warn: fs_.filter((f) => f.severity === 'warn').length, manual: fs_.filter((f) => f.severity === 'manual').length });
-const summaryLine = (c, n) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)`;
-function grouped(findings, widths) {
+const summaryLine = (c, n, skipped = 0) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)${skipped ? `, ${skipped} of them not measured` : ''}`;
+// shared: findings reported at an earlier width that list this one in alsoAt. measured: the page loaded at this width.
+function grouped(findings, widths, notMeasured = []) {
   return widths.map((w) => {
     const fw = findings.filter((f) => f.width === w);
-    return { width: w, checks: ORDER.map((c) => ({ check: c, items: fw.filter((f) => f.check === c) })).filter((g) => g.items.length) };
+    const shared = findings.filter((f) => f.width !== w && f.alsoAt && f.alsoAt.includes(w)).length;
+    return { width: w, shared, measured: !notMeasured.includes(w), checks: ORDER.map((c) => ({ check: c, items: fw.filter((f) => f.check === c) })).filter((g) => g.items.length) };
   });
 }
+// A width without findings of its own: not measured, nothing new, or clean. Only the last one may read as clean.
+const emptyNote = (g) => (!g.measured ? 'not measured' : g.shared ? `no further findings, ${g.shared} listed above also apply` : 'no findings');
 const also = (f) => (f.alsoAt && f.alsoAt.length ? ` (also at ${f.alsoAt.join(', ')})` : '');
 
 const cssEffectLines = (c) => [
@@ -1301,8 +1371,9 @@ const cssEffectLines = (c) => [
 ];
 function textReport(meta, findings) {
   const lines = [`render-check ${meta.url}`, `${meta.browser}, level ${meta.level.toUpperCase()}, reduced motion ${meta.reducedMotion ? 'emulated' : 'off'}`, ''];
-  for (const g of grouped(findings, meta.widths)) {
-    lines.push(`${g.width} px${g.checks.length ? '' : '  no findings'}`);
+  if (meta.finalUrl) lines.splice(1, 0, `redirected to ${meta.finalUrl}`);
+  for (const g of grouped(findings, meta.widths, meta.notMeasured)) {
+    lines.push(`${g.width} px${g.checks.length ? '' : `  ${emptyNote(g)}`}`);
     for (const c of g.checks) {
       lines.push(`  ${c.check}`);
       for (const f of c.items) lines.push(`    ${f.severity.padEnd(6)} ${f.selector}  ${f.detail}${also(f)}`);
@@ -1311,7 +1382,7 @@ function textReport(meta, findings) {
   }
   if (meta.cssEffect) lines.push(...cssEffectLines(meta.cssEffect), '');
   if (meta.outDir) lines.push(`report and screenshots: ${meta.outDir}`, '');
-  lines.push(summaryLine(countBy(findings), meta.widths.length));
+  lines.push(summaryLine(countBy(findings), meta.widths.length, new Set(meta.notMeasured).size));
   return lines.join('\n') + '\n';
 }
 
@@ -1320,9 +1391,11 @@ function mdReport(meta, findings) {
   const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
   const l = [`# Render check: ${meta.url}`, '', `- Date: ${meta.date}`, `- Browser: ${meta.browser}`, `- Widths: ${meta.widths.join(', ')} px`, `- Contrast level: ${meta.level.toUpperCase()}`, `- Reduced motion: ${meta.reducedMotion ? 'emulated (prefers-reduced-motion: reduce)' : 'off'}`, `- Result: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s)`, '',
     'Automated checks only. Keyboard, screen reader, zoom and text spacing still need a person (`site-accessibility`).', ''];
-  for (const g of grouped(findings, meta.widths)) {
-    l.push(`## ${g.width} px`, '', `![${g.width} px](${g.width}.png)`, '');
-    if (!g.checks.length) { l.push('No findings.', ''); continue; }
+  if (meta.finalUrl) l.splice(2, 0, `- Redirected to: ${meta.finalUrl}`);
+  for (const g of grouped(findings, meta.widths, meta.notMeasured)) {
+    // No screenshot exists for a width at which the page did not load.
+    l.push(`## ${g.width} px`, '', ...(g.measured ? [`![${g.width} px](${g.width}.png)`, ''] : []));
+    if (!g.checks.length) { const note = emptyNote(g); l.push(`${note[0].toUpperCase()}${note.slice(1)}.`, ''); continue; }
     l.push('| Check | Severity | Element | Detail |', '| --- | --- | --- | --- |');
     for (const ch of g.checks) for (const f of ch.items) l.push(`| ${f.check} | ${f.severity} | \`${esc(f.selector)}\` | ${esc(f.detail + also(f))} |`);
     l.push('');
@@ -1365,21 +1438,22 @@ async function main() {
   if (outDir) fs.mkdirSync(outDir, { recursive: true });
 
   let chrome;
-  try { chrome = await launchChrome(bin); } catch (e) { process.stderr.write(`render-check: ${e.message}\n`); process.exit(2); }
+  try { chrome = await launchChrome(bin); } catch (e) { if (stopping) return; process.stderr.write(`render-check: ${e.message}\n`); process.exit(2); }
   const meta = { url: args.url, browser: chrome.info.Browser || 'Chrome', level: args.level, reducedMotion: args.reducedMotion, widths: args.widths, date: today(), outDir };
   let cdp;
   const all = [];
   if (args.cssEffect) args.cssEffectRuns = [];
+  args.notMeasured = []; // widths at which the page did not load
   try {
     cdp = await connect(chrome.info.webSocketDebuggerUrl);
     const seen = new Map();
     // Layout shift: one slow load at the tested widths closest to a phone and to a desktop.
     const near = (x) => args.widths.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
     const shiftWidths = args.layoutShift ? [near(390), near(1440)] : [];
-    for (const w of args.widths) {
+    for (const [i, w] of args.widths.entries()) {
       const fw = await checkWidth(cdp, args.url, w, args, outDir);
       const blocked = fw.length === 1 && fw[0].check === 'load' && fw[0].severity === 'error';
-      if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w));
+      if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w, args.timeout));
       for (const f of fw) {
         // The same finding at several widths is reported once, at the first width, with alsoAt.
         // Sizes change with fluid type, so they don't make it a new finding.
@@ -1391,8 +1465,13 @@ async function main() {
         seen.set(key, f);
         all.push(f);
       }
+      // No answer: the widths that were not tried are listed with the finding that says so, or they would read as clean.
+      if (args.noAnswer) { fw[0].alsoAt = args.widths.slice(i + 1); args.notMeasured.push(...fw[0].alsoAt); break; }
     }
   } catch (e) {
+    // After a signal or an error that nothing caught, the lost connection is no news.
+    if (stopping) return;
+    stopping = true;
     process.stderr.write(`render-check: ${e.message}\n`);
     try { cdp && cdp.close(); } catch {}
     await chrome.cleanup();
@@ -1400,6 +1479,9 @@ async function main() {
   }
   try { cdp.close(); } catch {}
   await chrome.cleanup();
+  if (stopping) return;
+  meta.finalUrl = args.finalUrl;
+  meta.notMeasured = args.notMeasured;
 
   if (args.style && args.styleWidth === null && (args.style.density || args.style.type_contrast)) {
     all.push({ width: args.widths[0], check: 'style-position', severity: 'manual', selector: 'widths', detail: 'density and type contrast are measured at 1024 px or wider; add such a width', alsoAt: [] });
@@ -1408,10 +1490,29 @@ async function main() {
   if (cssEffect) { all.push(...cssEffect.findings); meta.cssEffect = cssEffect.summary; }
   const counts = countBy(all);
   if (outDir) fs.writeFileSync(path.join(outDir, 'report.md'), mdReport(meta, all));
+  let report;
   if (args.format === 'json') {
-    process.stdout.write(JSON.stringify({ tool: 'render-check', version: VERSION, url: args.url, browser: meta.browser, level: args.level, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, findings: all }, null, 2) + '\n');
-  } else process.stdout.write(textReport(meta, all));
-  process.exit(counts.error ? 1 : 0);
+    report = JSON.stringify({ tool: 'render-check', version: VERSION, url: args.url, finalUrl: args.finalUrl, browser: meta.browser, level: args.level, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, findings: all }, null, 2) + '\n';
+  } else report = textReport(meta, all);
+  // The exit waits for the write: to a pipe it is asynchronous, and process.exit() right after it cuts a long report off
+  // at the size of the pipe buffer (64 KiB). A reader that closed the pipe early (| head -1) ends the run quietly.
+  process.exitCode = counts.error ? 1 : 0;
+  process.stdout.on('error', () => {}); // reported by the callback
+  process.stdout.write(report, (e) => {
+    if (e && e.code !== 'EPIPE') { process.exitCode = 2; process.stderr.write(`render-check: the report could not be written: ${e.message}\n`); }
+    process.exit();
+  });
 }
 
-main();
+// Whatever was not handled further up is an operational error: one line and exit 2, not a stack trace with exit 1,
+// the code for findings.
+async function fatal(e) {
+  if (stopping) return;
+  stopping = true;
+  process.stderr.write(`render-check: ${String((e && e.message) || e).split('\n')[0]}\n`);
+  await endChrome().catch(() => {});
+  process.exit(2);
+}
+process.on('uncaughtException', fatal);
+process.exitCode = 2; // until the report is out: a run that ends before it is never a success
+main().catch(fatal);

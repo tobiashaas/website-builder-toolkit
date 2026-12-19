@@ -193,88 +193,165 @@ function suggest(fg, bg, min) {
 }
 
 // ---------------------------------------------------------------------------
-// Brand profile front matter (same YAML subset and data-folder lookup as slop-lint)
+// Brand profile front matter: the YAML subset parser of slop-lint.mjs, copied line for line (test/run.mjs compares
+// the two copies), and the same data-folder lookup
 // ---------------------------------------------------------------------------
-function stripYamlComment(line) {
-  let q = null;
+// Removes the comment of a line. st carries the bracket depth and the last character from line to line inside [..] or {..}.
+function stripYamlComment(line, st = { depth: 0, prev: '' }) {
+  if (!st.depth) st.prev = '';
+  // lead: 0 while only blanks came, 1 after the dashes of list items ("- - "), 2 after anything else.
+  let q = null, end = line.length, lead = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (q) { if (ch === q) q = null; continue; }
-    if (ch === '"' || ch === "'") { q = ch; continue; }
-    if (ch === '#' && (i === 0 || /\s/.test(line[i - 1])) && !/^#[0-9a-fA-F]{3,8}\b/.test(line.slice(i))) return line.slice(0, i).replace(/\s+$/, '');
+    if (q) {
+      if (ch === '\\' && q === '"') i++;
+      else if (ch === q && q === "'" && line[i + 1] === "'") i++;
+      else if (ch === q) { q = null; st.prev = ch; }
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    const first = lead === 0, gap = i > 0 && /\s/.test(line[i - 1]);
+    // A value starts after "key: ", after the dash of a list item, and inside brackets after "[", "{", "," or ":".
+    const valueStart = st.depth ? '[{,:'.includes(st.prev) : (st.prev === ':' && gap) || lead === 1;
+    if (ch === '#' && (i === 0 || gap)) {
+      // "hex: #1E4D3A" is a value. Every other " #" starts a comment, also "#decade-old rule" behind a value.
+      if (!(valueStart && /^#[0-9a-fA-F]+(?=\s*$|\s+#|\s*[,\]}])/.test(line.slice(i)))) { end = i; break; }
+    } else if ((ch === '"' || ch === "'") && (valueStart || first)) q = ch;
+    else if ((ch === '[' || ch === '{') && (st.depth || valueStart || first)) st.depth++;
+    else if ((ch === ']' || ch === '}') && st.depth) st.depth--;
+    st.prev = ch;
+    lead = ch === '-' && lead < 2 && /\s/.test(line[i + 1] || '') ? 1 : 2;
   }
-  return line.replace(/\s+$/, '');
+  st.quote = !!q;
+  return line.slice(0, end).trimEnd();
 }
-function splitTop(s, sep) {
+// Splits the inside of [..] or {..} at its commas. A quote counts only where a value starts, so "it's" stays one piece.
+function splitFlow(s) {
   const out = [];
-  let depth = 0, q = null, cur = '';
-  for (const ch of s) {
-    if (q) { if (ch === q) q = null; cur += ch; continue; }
-    if (ch === '"' || ch === "'") q = ch;
-    else if (ch === '[' || ch === '{' || ch === '(') depth++;
-    else if (ch === ']' || ch === '}' || ch === ')') depth--;
-    else if (ch === sep && depth === 0) { out.push(cur); cur = ''; continue; }
+  let depth = 0, q = null, cur = '', prev = ',';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) {
+      cur += ch;
+      if ((ch === '\\' && q === '"' && i + 1 < s.length) || (ch === q && q === "'" && s[i + 1] === "'")) cur += s[++i];
+      else if (ch === q) { q = null; prev = ch; }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && '[{,:'.includes(prev)) q = ch;
+    else if ('[{('.includes(ch)) depth++;
+    else if (']})'.includes(ch)) depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) { out.push(cur); cur = ''; prev = ','; continue; }
     cur += ch;
+    if (!/\s/.test(ch)) prev = ch;
   }
   out.push(cur);
-  return out;
+  return out.map((x) => x.trim()).filter((x) => x !== '');
 }
-function yamlScalar(s) {
+function yamlScalar(s, strict) {
   s = s.trim();
   if (s === '') return null;
-  if ((s[0] === '"' && s.endsWith('"')) || (s[0] === "'" && s.endsWith("'"))) return s.slice(1, -1);
-  if (s[0] === '[' && s.endsWith(']')) return splitTop(s.slice(1, -1), ',').map((x) => x.trim()).filter((x) => x !== '').map(yamlScalar);
+  if (s.length > 1 && s[0] === '"' && s.endsWith('"')) return s.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  if (s.length > 1 && s[0] === "'" && s.endsWith("'")) return s.slice(1, -1).replace(/''/g, "'");
+  if (s[0] === '[' && s.endsWith(']')) return splitFlow(s.slice(1, -1)).map((x) => yamlScalar(x, strict));
   if (s[0] === '{' && s.endsWith('}')) {
     const o = {};
-    for (const part of splitTop(s.slice(1, -1), ',')) {
-      const i = part.indexOf(':');
-      if (i > 0) o[part.slice(0, i).trim().replace(/^['"]|['"]$/g, '')] = yamlScalar(part.slice(i + 1));
+    for (const part of splitFlow(s.slice(1, -1))) {
+      const m = /^("[^"]*"\s*|'[^']*'\s*|[^:]*):([\s\S]*)$/.exec(part), key = m ? m[1].trim() : '';
+      if (key) o[key.replace(/^['"]|['"]$/g, '')] = yamlScalar(m[2], strict);
+      else if (strict) throw new Error(`cannot place "${part}" inside { }`);
     }
     return o;
   }
+  if (strict && /^["'[{]/.test(s)) throw new Error(`"${s[0]}" is not closed, or text follows after it closes`);
   if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
   if (/^(null|~)$/i.test(s)) return null;
-  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (/^-?\d+(\.\d+)?$/.test(s) && !/^-?0\d/.test(s)) return parseFloat(s); // 001122 stays text: it may be a hex color
   return s;
 }
-function parseYaml(src) {
+// A list item written as "- key: value" on one line carries its text as written under this key.
+const YAML_TEXT = Symbol('text');
+// strict: a line that fits nowhere ends with an error that names the line (firstLine is the number of the first line of src);
+// without it such a line is skipped.
+function parseYaml(src, strict = false, firstLine = 1) {
+  const fail = (n, msg) => { throw new Error(`line ${n}: ${msg}`); };
+  const clip = (s) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
+  const indent = (l) => l.match(/^ */)[0].length;
+  const raw = src.split(/\r?\n/).map((l) => l.replace(/^\t+/, (m) => '  '.repeat(m.length)));
   const L = [];
-  for (const raw of src.split(/\r?\n/)) {
-    const t = stripYamlComment(raw);
-    if (t.trim()) L.push({ ind: t.match(/^ */)[0].length, s: t.trim() });
+  for (let k = 0; k < raw.length; k++) {
+    const n = firstLine + k, st = { depth: 0, prev: '' };
+    const t = stripYamlComment(raw[k], st);
+    if (!t.trim() || /^(?:---|\.\.\.)$/.test(t)) continue;
+    const e = { ind: indent(t), s: t.trim(), n };
+    if (st.depth && !st.quote) {
+      // [..] or {..} that closes on a later line is one value.
+      let j = k, all = e.s;
+      while (st.depth && !st.quote && ++j < raw.length) all += ` ${stripYamlComment(raw[j], st).trim()}`;
+      if (!st.depth) { e.s = all; k = j; }
+      else if (strict) fail(n, st.quote ? 'a quote is not closed' : '"[" or "{" is not closed');
+    } else if (st.quote && strict) fail(n, 'a quote is not closed');
+    const bs = /^((?:-\s+)*-|\S.*:)\s+([>|])[+-]?\d?[+-]?$/.exec(e.s);
+    if (bs) {
+      // Block scalar: the lines below that are deeper than its key are one text; ">" joins them with spaces, "|" keeps
+      // the lines. In "- name: >" the key starts after the dash, so the next key of that item is no part of the text.
+      const base = e.ind + /^(?:-\s+)*/.exec(bs[1])[0].length, body = [];
+      while (k + 1 < raw.length && (!raw[k + 1].trim() || indent(raw[k + 1]) > base)) body.push(raw[++k]);
+      while (body.length && !body[body.length - 1].trim()) body.pop();
+      const cut = Math.min(...body.filter((b) => b.trim()).map(indent));
+      const text = body.map((b) => b.slice(cut).trimEnd()).join('\n');
+      e.s = bs[1];
+      e.val = bs[2] === '>' ? text.replace(/\n+/g, (m) => (m.length === 1 ? ' ' : '\n'.repeat(m.length - 1))) : text;
+    }
+    L.push(e);
   }
   let i = 0;
   const isItem = (s) => s === '-' || s.startsWith('- ');
+  const scalar = (e, s) => { try { return yamlScalar(s, strict); } catch (err) { return fail(e.n, err.message); } };
   function block(ind) {
     if (i >= L.length) return null;
     if (isItem(L[i].s)) {
       const arr = [];
       while (i < L.length && L[i].ind === ind && isItem(L[i].s)) {
-        const rest = L[i].s.slice(1).trimStart();
-        if (rest === '') { i++; arr.push(i < L.length && L[i].ind > ind ? block(L[i].ind) : null); continue; }
-        if (/^[^'"{\[][^:]*:(\s|$)/.test(rest)) { L[i] = { ind: ind + (L[i].s.length - rest.length), s: rest }; arr.push(block(L[i].ind)); }
-        else { arr.push(yamlScalar(rest)); i++; }
+        const e = L[i], rest = e.s.slice(1).trimStart(), at = i;
+        if (rest === '') { i++; arr.push(e.val !== undefined ? e.val : i < L.length && L[i].ind > ind ? block(L[i].ind) : null); continue; }
+        if (strict && isItem(rest)) fail(e.n, `cannot place "${clip(e.s)}" (a list that starts in the line of a list item)`);
+        if (/^[^'"{\[][^:]*:(\s|$)/.test(rest)) {
+          L[i] = { ...e, ind: ind + (e.s.length - rest.length), s: rest };
+          const v = block(L[i].ind);
+          if (i === at + 1 && e.val === undefined && v) v[YAML_TEXT] = rest;
+          arr.push(v);
+        } else { arr.push(scalar(e, rest)); i++; }
       }
       return arr;
     }
+    if (/^[[{]/.test(L[i].s)) return scalar(L[i], L[i++].s); // [..] or {..} on the line after its key
     const obj = {};
     while (i < L.length && L[i].ind === ind && !isItem(L[i].s)) {
-      const m = /^("[^"]*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/.exec(L[i].s);
+      const e = L[i], m = /^("[^"]*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/.exec(e.s);
       i++;
-      if (!m) continue;
+      if (!m) { if (strict) fail(e.n, `cannot place "${clip(e.s)}"`); continue; }
       const key = m[1].replace(/^['"]|['"]$/g, '');
-      if (m[2] !== undefined && m[2] !== '') obj[key] = yamlScalar(m[2]);
+      if (strict && Object.hasOwn(obj, key)) fail(e.n, `key "${key}" is given twice`);
+      if (e.val !== undefined) obj[key] = e.val;
+      else if (m[2] !== undefined && m[2] !== '') obj[key] = scalar(e, m[2]);
       else if (i < L.length && (L[i].ind > ind || (L[i].ind === ind && isItem(L[i].s)))) obj[key] = block(L[i].ind);
       else obj[key] = null;
     }
     return obj;
   }
-  return L.length ? block(L[0].ind) : {};
+  const out = L.length ? block(L[0].ind) : {};
+  if (strict && i < L.length) fail(L[i].n, `cannot place "${clip(L[i].s)}" (a value that goes on in the next line, or an indent that fits no key)`);
+  return out;
 }
-function frontMatter(file) {
+// The front matter of a file. strict (the brand profile): a line, bracket or quote that cannot be placed is an error
+// that names the line, and a profile without front matter is read as YAML as a whole. Without it (setup.md) such a
+// line is skipped.
+function frontMatter(file, strict = false) {
   const src = fs.readFileSync(file, 'utf8');
-  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(src);
-  return (m && parseYaml(m[1])) || {};
+  const m = /^(\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)?)---/.exec(src);
+  if (!strict) return (m && parseYaml(m[2])) || {};
+  try { return parseYaml(m ? m[2] : src.replace(/^\uFEFF/, ''), true, m ? m[1].split('\n').length : 1) || {}; }
+  catch (e) { throw new Error(m ? e.message : `${e.message} (no front matter between two --- lines found, so the whole file was read as YAML)`); }
 }
 function findBrand(start) {
   let dir = path.resolve(start);
@@ -294,24 +371,32 @@ function findBrand(start) {
   }
 }
 
-const TEXT_ROLE = /\b(text|ink|foreground|fg|heading|body|copy|link)\b/i;
-const SURFACE_ROLE = /\b(surface|background|bg|canvas|paper|base|page)\b/i;
-const UI_ROLE = /\b(accent|primary|secondary|brand|ui|icon|border|focus|cta|button)\b/i;
+// Matched by word against the role with "_" read as a space: text_muted, headings and links count.
+const TEXT_ROLE = /\b(text|ink|foreground|fg|heading|body|copy|link)s?\b/i;
+const SURFACE_ROLE = /\b(surface|background|bg|canvas|paper|base|page)s?\b/i;
+const UI_ROLE = /\b(accent|primary|secondary|brand|ui|icon|border|focus|cta|button)s?\b/i;
 
+// Reads the palette and the level. What cannot be read as written is an error, never a color that is left out.
 function loadPalette(file) {
-  const y = frontMatter(file);
-  const list = Array.isArray(y.colors) ? y.colors : [];
+  const y = frontMatter(file, true);
+  if (!y || typeof y !== 'object' || Array.isArray(y)) throw new Error('no key found (a profile is YAML front matter between two --- lines)');
+  const empty = (v) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
+  if (!empty(y.colors) && !Array.isArray(y.colors)) throw new Error('colors: expected a list of { name, hex, role }');
   const colors = [];
-  for (const item of list) {
-    if (!item || typeof item !== 'object') continue;
-    const hex = item.hex ?? item.value ?? item.color;
-    if (!hex) continue;
-    const c = parseColor(hex);
-    if (!c) throw new Error(`cannot parse color "${hex}" (${item.name || 'unnamed'})`);
-    colors.push({ name: String(item.name || hex), input: String(hex), role: String(item.role || ''), c });
-  }
-  const level = String(y.contrast ?? y.contrast_level ?? '').toLowerCase();
-  return { name: y.name || '', colors, level: level === 'aaa' || level === 'aa' ? level : null };
+  (y.colors || []).forEach((item, n) => {
+    if (empty(item)) return;
+    const map = typeof item === 'object' && !Array.isArray(item);
+    if (Array.isArray(item)) throw new Error(`colors: item ${n + 1} is a list; expected { name, hex, role } or a color`);
+    // A color on its own ("- #1E4D3A") is a color without name and role.
+    const hex = map ? item.hex ?? item.value ?? item.color : item;
+    if (empty(hex)) return; // not filled in yet
+    const c = typeof hex === 'object' ? null : parseColor(String(hex));
+    if (!c) throw new Error(`cannot parse color "${typeof hex === 'object' ? JSON.stringify(hex) : hex}" (${(map && item.name) || `item ${n + 1}`})`);
+    colors.push({ name: String((map && item.name) || hex), input: String(hex), role: map && !empty(item.role) ? String(item.role).trim() : '', c });
+  });
+  const level = empty(y.contrast ?? y.contrast_level) ? '' : String(y.contrast ?? y.contrast_level).trim().toLowerCase();
+  if (level && level !== 'aa' && level !== 'aaa') throw new Error(`contrast: "${y.contrast ?? y.contrast_level}" is not one of aa, aaa`);
+  return { name: y.name || '', colors, level: level || null };
 }
 
 // ---------------------------------------------------------------------------
@@ -347,18 +432,21 @@ function fmtRatio(r) {
 }
 
 function brandPairs(pal) {
-  const texts = pal.colors.filter((c) => TEXT_ROLE.test(c.role));
-  const surfaces = pal.colors.filter((c) => SURFACE_ROLE.test(c.role));
-  const uis = pal.colors.filter((c) => UI_ROLE.test(c.role) && !TEXT_ROLE.test(c.role) && !SURFACE_ROLE.test(c.role));
+  const is = (re, c) => re.test(c.role.replace(/_/g, ' '));
+  const texts = pal.colors.filter((c) => is(TEXT_ROLE, c));
+  const surfaces = pal.colors.filter((c) => is(SURFACE_ROLE, c));
+  const uis = pal.colors.filter((c) => is(UI_ROLE, c) && !texts.includes(c) && !surfaces.includes(c));
   const pairs = [];
   if (texts.length && surfaces.length) {
     for (const t of texts) for (const s of surfaces) if (t !== s) pairs.push({ fg: t, bg: s, kind: null });
     for (const u of uis) for (const s of surfaces) pairs.push({ fg: u, bg: s, kind: 'ui' });
-    return { mode: 'roles', pairs };
+    // A role without one of the words is in no pair. Say so: a color left out is not a color that passed.
+    const skipped = pal.colors.filter((c) => !texts.includes(c) && !surfaces.includes(c) && !uis.includes(c));
+    return { mode: 'roles', pairs, skipped };
   }
   for (let i = 0; i < pal.colors.length; i++)
     for (let j = i + 1; j < pal.colors.length; j++) pairs.push({ fg: pal.colors[i], bg: pal.colors[j], kind: null });
-  return { mode: 'all-pairs', pairs };
+  return { mode: 'all-pairs', pairs, skipped: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -386,7 +474,7 @@ function suggestionLines(res) {
   }
   return out;
 }
-function printMatrix(results, pal, file, opts, mode) {
+function printMatrix(results, pal, file, opts, mode, skipped) {
   const lines = [`Brand: ${pal.name || path.basename(file)}  (${file})`, `Level: ${opts.level.toUpperCase()}  pairs: ${mode === 'roles' ? 'text and UI roles on surface roles' : 'all pairs (no text/surface roles found)'}`, ''];
   const w = Math.max(...results.map((r) => `${r.fg} on ${r.bg}`.length), 10);
   for (const r of results) {
@@ -394,8 +482,10 @@ function printMatrix(results, pal, file, opts, mode) {
     lines.push(`${r.pass ? 'pass' : 'FAIL'}  ${pad(`${r.fg} on ${r.bg}`, w)}  ${pad(`${r.ratioText}:1`, 9)} ${pad(`${kind} >= ${r.required.min}`, 11)} ${r.fgHex} / ${r.bgHex}`);
     lines.push(...midFillLines(r), ...suggestionLines(r));
   }
+  for (const c of skipped) lines.push(`not checked  ${c.name} (${c.input}, ${c.role ? `role "${c.role}"` : 'no role'})`);
   return lines.join('\n');
 }
+const skippedNote = (skipped) => `${skipped.length} color(s) not checked: the role names no text, surface or UI word`;
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -418,6 +508,10 @@ Options:
 `);
   process.exit(2);
 }
+// A brand profile that cannot be used: the message alone, without the option list.
+function fail(msg) { process.stderr.write(`contrast: ${msg}\n`); process.exit(2); }
+// A path as the user would type it: relative to the current folder when it lies inside it.
+const shown = (p) => { const r = path.relative(process.cwd(), p); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p; };
 function parseArgs(argv) {
   const a = { pos: [], bg: null, kind: 'text', level: null, suggest: false, format: 'text', brand: null };
   for (let i = 0; i < argv.length; i++) {
@@ -458,21 +552,25 @@ function main() {
     const res = check(fg, bg, { ...opts, fgInput: args.pos[0], bgInput });
     if (json) process.stdout.write(JSON.stringify({ tool: 'contrast', version: VERSION, level: opts.level, results: [res], summary: { checked: 1, failed: res.pass ? 0 : 1 } }, null, 2) + '\n');
     else process.stdout.write(printPair(res, opts) + '\n');
-    process.exit(res.pass ? 0 : 1);
+    // No process.exit() after a write: on a pipe it cuts the output at the pipe buffer (64 KiB).
+    process.exitCode = res.pass ? 0 : 1;
+    return;
   }
 
   const file = args.brand ? path.resolve(args.brand) : findBrand(process.cwd());
   if (!file) usage('no colors given and no website-builder/brand.md found');
   let pal;
-  try { pal = loadPalette(file); } catch (e) { usage(`cannot read brand profile ${file}: ${e.message}`); }
-  if (pal.colors.length < 2) usage(`brand profile ${file} lists fewer than two colors with a hex value`);
+  try { pal = loadPalette(file); } catch (e) { fail(e.code ? `cannot read brand profile ${shown(file)}: ${e.message}` : `brand profile ${shown(file)}: ${e.message}`); }
+  if (pal.colors.length < 2) fail(`brand profile ${shown(file)} lists fewer than two colors with a color value`);
   if (!args.level && pal.level) opts.level = pal.level;
-  const { mode, pairs } = brandPairs(pal);
+  const { mode, pairs, skipped } = brandPairs(pal);
   const results = pairs.map((p) => check(p.fg.c, p.bg.c, opts, { fgName: p.fg.name, bgName: p.bg.name, kind: p.kind || opts.kind }));
   const failed = results.filter((r) => !r.pass).length;
-  if (json) process.stdout.write(JSON.stringify({ tool: 'contrast', version: VERSION, brand: file, level: opts.level, mode, results, summary: { checked: results.length, failed } }, null, 2) + '\n');
-  else process.stdout.write(printMatrix(results, pal, file, opts, mode) + `\n\ncontrast: ${failed} of ${results.length} pair(s) fail ${opts.level.toUpperCase()}\n`);
-  process.exit(failed ? 1 : 0);
+  const left = skipped.map((c) => ({ name: c.name, color: c.input, role: c.role }));
+  if (json) process.stdout.write(JSON.stringify({ tool: 'contrast', version: VERSION, brand: file, level: opts.level, mode, results, skipped: left, summary: { checked: results.length, failed, skipped: left.length } }, null, 2) + '\n');
+  else process.stdout.write(printMatrix(results, pal, file, opts, mode, skipped) + `\n\ncontrast: ${failed} of ${results.length} pair(s) fail ${opts.level.toUpperCase()}${skipped.length ? `; ${skippedNote(skipped)}` : ''}\n`);
+  if (json && skipped.length) process.stderr.write(`contrast: ${skippedNote(skipped)} (${skipped.map((c) => c.name).join(', ')})\n`);
+  process.exitCode = failed ? 1 : 0;
 }
 
 // Run the CLI only when executed directly, so other scripts can import the formula.
@@ -480,4 +578,8 @@ export { parseColor, channel, luminance, ratio };
 // Compare resolved paths: started through a symlinked skills folder, the two differ as plain strings.
 const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const isMain = Boolean(process.argv[1]) && realPath(fileURLToPath(import.meta.url)) === realPath(process.argv[1]);
-if (isMain) main();
+if (isMain) {
+  // A reader that closes early (| head) is not an error.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
+  main();
+}

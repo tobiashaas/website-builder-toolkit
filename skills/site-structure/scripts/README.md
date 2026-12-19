@@ -38,9 +38,9 @@ Without `--out`, files go to `website-builder/structure/inventory-<YYYY-MM-DD>/`
 4. Links: internal `<a>` and `<area>` targets of every fetched HTML page are queued. Links to files (images, PDFs, CSS, JS, archives) count as links but are not fetched. Links with action-like parameters (`add-to-cart`, `action`, `logout`, `_wpnonce`, `replytocom` and similar) and `wp-admin`/`wp-login.php` are skipped.
 5. Without a sitemap, discovery is link crawling from the start page only.
 
-Normalisation: fragments and tracking parameters (`utm_*`, `gclid`, `fbclid` and similar) are stripped. The trailing slash follows the majority of the sitemap URLs and the start page's links (files with an extension are left alone). A URL with a query string that declares a canonical is folded into the canonical (`canonicalisedTo`), so `?ref=` variants don't show up as duplicates.
+Normalisation: fragments and tracking parameters (`utm_*`, `gclid`, `fbclid` and similar) are stripped. The trailing slash is left as it is: `/docs` and `/docs/` are two URLs, and each is requested the way the site links or lists it. `slashConvention` only reports which style the sitemap URLs and the start page's links use most; it changes no URL. When both spellings answer 200 and one names the other as its canonical, they become one row under the canonical URL, which also takes over the links; without such a canonical they stay two rows and show up under `duplicate-title`. A URL with a query string that declares a canonical is folded into the canonical (`canonicalisedTo`), so `?ref=` variants don't show up as duplicates.
 
-Redirects are followed by hand (up to 10 hops) and recorded per hop. A target on another host, disallowed by `robots.txt` or with an action-like URL is recorded but not requested (`redirect-not-followed`). Any other target becomes its own row; the redirecting URL keeps the chain and the final status.
+Redirects are followed by hand (up to 10 hops) and recorded per hop. A target on another host, disallowed by `robots.txt` or with an action-like URL is recorded but not requested (`redirect-not-followed`). Any other target becomes its own row; the redirecting URL keeps the chain and the final status. A redirect that leads back to the same URL (one that only adds a tracking parameter, for example) stays one row: the page itself, with the chain recorded.
 
 ## Recorded per URL
 
@@ -73,7 +73,7 @@ Word count covers visible text after removing `script`, `style`, `noscript`, `te
 | `url-depth`, `url-uppercase`, `url-underscore`, `url-parameters`, `url-length` | info | path deeper than 3 segments, uppercase, underscores, query parameters, over 115 characters |
 | `robots-blocked`, `max-reached`, `no-sitemap`, `sitemap-fetch`, `sitemap-foreign-host` | info | crawl scope notes |
 
-Click depth is computed breadth-first over the internal links of all fetched pages, with redirects resolved to their targets.
+Click depth is computed breadth-first over the internal links of all fetched pages, with redirects resolved to their targets. `inbound_internal_links` is the number of pages that link a URL; a link to a redirecting URL counts for that URL and for the page the redirect ends on.
 
 ## Output and exit codes
 
@@ -81,7 +81,7 @@ Click depth is computed breadth-first over the internal links of all fetched pag
 - `inventory.json`: `{ tool, version, generatedAt, startUrl, start, site, options, slashConvention, robots, sitemaps, summary, findings: [{ severity, check, message, urls }], pages, links, blocked, notFetched, skippedUnsafe, outDir }`.
 - `report.md`: summary counts, findings grouped by severity (25 URLs per finding, the rest in the JSON), URL tree by first and second path segment, click-depth histogram, sources.
 
-A one-line summary goes to stderr. Exit codes: `0` after a completed run, whatever the findings; `1` usage error or the start URL can't be fetched (network error or HTTP 4xx/5xx).
+A one-line summary goes to stderr. Exit codes: `0` after a completed run, whatever the findings; `1` usage error, the start URL can't be fetched (network error or HTTP 4xx/5xx) or the report can't be written to stdout. A reader that closes the pipe early (`| head`) is not an error.
 
 ## Tests
 
@@ -89,7 +89,7 @@ A one-line summary goes to stderr. Exit codes: `0` after a completed run, whatev
 node scripts/test/run.mjs
 ```
 
-Serves two fixture sites from `scripts/test/fixtures/` on random local ports. `site-a`: `robots.txt` disallowing `/private/`, sitemap index with one sitemap, a duplicate title, a missing H1, a redirect chain of 2, a 404 in the sitemap, an orphan, a noindex page in the sitemap, a page 4 clicks deep, URL patterns. `site-b`: no `robots.txt`, no sitemap, crawled by links.
+Serves two fixture sites from `scripts/test/fixtures/` on random local ports. `site-a`: `robots.txt` disallowing `/private/`, sitemap index with one sitemap, a duplicate title, a missing H1, a redirect chain of 2, a 404 in the sitemap, an orphan, a noindex page in the sitemap, a page 4 clicks deep, URL patterns. `site-b`: no `robots.txt`, no sitemap, crawled by links. Three more sites are defined in `run.mjs` itself: one for the limits of the crawler (other hosts, redirects to disallowed and logout URLs), one that is strict about the trailing slash (URLs linked and listed in both spellings, a linked redirect, a redirect that only adds a tracking parameter, a redirecting start URL) and one whose report is larger than a pipe buffer.
 
 ## Known limitations
 

@@ -53,7 +53,7 @@ This is orientation, not legal advice. Whether a site falls under the BFSG, and 
 
 `<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
 
-1. **Contrast matrix of the brand.** `node <skills>/site-accessibility/scripts/contrast.mjs --brand <brand.md> --suggest` (or no flags inside a project with `website-builder/brand.md`). Every text role on every surface role, accents at 3:1. Single pairs, translucent overlays and AAA: `scripts/README.md`. Then measure real combinations on the page (text over images at the worst spot, hover and disabled states, focus rings).
+1. **Contrast matrix of the brand.** `node <skills>/site-accessibility/scripts/contrast.mjs --brand <brand.md> --suggest` (or no flags inside a project with `website-builder/brand.md`). Every text role on every surface role, accents at 3:1. A color listed as `not checked` has a role the script does not know: it has not passed. Name it in the report and ask which role it has. Single pairs, translucent overlays and AAA: `scripts/README.md`. Then measure real combinations on the page (text over images at the worst spot, hover and disabled states, focus rings).
 2. **Automated scan** of the rendered URL, pinned versions:
    ```
    npx @axe-core/cli@4.14.0 <url> --tags wcag2a,wcag2aa,wcag21a,wcag21aa,wcag22aa,best-practice --exit --save <date>-<page>-axe.json --dir website-builder/reports
