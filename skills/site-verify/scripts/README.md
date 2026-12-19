@@ -27,6 +27,7 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 | `--reduced-motion` | flag | off | emulate `prefers-reduced-motion: reduce`; animations that still run become errors |
 | `--level` | `aa`, `aaa` | `aa` | contrast level: 4.5:1 and 3:1 (AA) or 7:1 and 4.5:1 (AAA) |
 | `--wait` | ms | `3000` | wait after the load event, before the page is scrolled through once and measured |
+| `--timeout` | seconds | `30` | how long the page may take to answer. Without an answer by then the run ends with a `load` error and the normal report; the widths after that one are not tried and are listed in its `alsoAt` |
 | `--chrome <path>` | path | auto | browser binary; `CHROME_PATH` works too |
 | `--direction <file>` | path to a confirmed direction | none | also measure the style position from the file's front matter on the render (check `style-position`); axes the file leaves empty come from `website-builder/brand.md` |
 | `--layout-shift` | flag | off | load the page once more without cache on slow 4G (and a four times slower processor on phones), scroll through it and report what moved (check `layout-shift`); at the tested widths closest to 390 and 1440 px. Adds 15 to 40 s per width |
@@ -36,7 +37,7 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 
 Without `--out`, files go to `website-builder/reports/<YYYY-MM-DD>-<slug>-render/` when a `website-builder/` folder exists in the current directory or a parent (same convention as the other scripts); otherwise nothing is written.
 
-Chrome is looked up in the usual install paths: `Program Files`, `Program Files (x86)` and `%LOCALAPPDATA%` on Windows, `/Applications` and `~/Applications` on macOS, `google-chrome`, `chromium` and friends on the Linux `PATH`. Startup can take more than 10 s; the script waits up to 30 s.
+Chrome is looked up in the usual install paths: `Program Files`, `Program Files (x86)` and `%LOCALAPPDATA%` on Windows, `/Applications` and `~/Applications` on macOS, `google-chrome`, `chromium` and friends on the Linux `PATH`. Startup can take more than 10 s; the script waits up to 30 s. The Chrome it started is ended and the temporary profile removed on every way out, also after Ctrl+C, `SIGTERM` or a closed terminal.
 
 ## Checks
 
@@ -61,7 +62,7 @@ Per width, on a fresh tab:
 | `target-size` | warn | `a`, `button`, `input`, `select`, `textarea`, `[role=button]` smaller than 24 × 24 CSS px (WCAG 2.5.8); inline links inside running text are exempt |
 | `viewport-meta` | error | `user-scalable=no` or `maximum-scale` below 2; warn when the tag is missing |
 | `console` | warn | exceptions, `console.error`, error log entries, failed requests and HTTP 4xx/5xx responses |
-| `load` | error/warn | navigation failed, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s |
+| `load` | error/warn | navigation failed, no answer within `--timeout`, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s. The status is the one of the document the navigation ends on, after every redirect and however the URL was spelled; after a redirect the finding names the final URL |
 
 The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`. Sizes may differ between the widths (fluid type); the first one is shown. Small targets with the same selector are one finding with their number and the smallest size.
 
@@ -110,11 +111,15 @@ Text output is grouped by width, then by check, and ends with a summary line:
 render-check: 2 error(s), 0 warning(s), 1 manual check(s) at 2 width(s)
 ```
 
-`--format json` prints `{ tool, version, url, browser, level, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg] }] }`.
+A finding that shows at several widths is listed once, at the first, with `(also at …)`. A width without findings of its own therefore reads one of three ways: `no findings` (clean), `no further findings, N listed above also apply`, or `not measured` (the page did not load there; the summary line counts these widths).
+
+`--format json` prints `{ tool, version, url, [finalUrl], browser, level, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg] }] }`.
+
+After a redirect `url` stays the URL that was asked for and `finalUrl` is the one that was measured; the text output has a second line `redirected to <url>`, `report.md` a line `Redirected to: <url>`.
 
 With an output folder: `report.md` (one table per width, screenshot linked) and `<width>.png` (full page, at most 16000 px tall).
 
-Exit codes: `0` no error-level finding, `1` at least one, `2` usage error, Node older than 22, Chrome not found or not starting.
+Exit codes: `0` no error-level finding, `1` at least one, `2` usage error, Node older than 22, Chrome not found or not starting, or a run that could not be finished: Chrome ended or closed the connection, the tab crashed, Chrome did not answer a command within 120 s (the page may be stuck in a script; the CSS effect probe has 600 s), a file could not be written. Such a run ends with a message on stderr and without a report.
 
 ## Tests
 
@@ -122,7 +127,7 @@ Exit codes: `0` no error-level finding, `1` at least one, `2` usage error, Node 
 node scripts/test/run.mjs
 ```
 
-Serves the pages in `scripts/test/fixtures/` on a random local port: one with deliberate problems (overflow, low contrast, gradient text, endless animation, image without alt, icon-only button, tiny target, zoom lock, exception, 404), one clean, one with guarded and unguarded motion. Skips with a message when Chrome or Node 22 is missing.
+Serves the pages in `scripts/test/fixtures/` on a random local port: one with deliberate problems (overflow, low contrast, gradient text, endless animation, image without alt, icon-only button, tiny target, zoom lock, exception, 404), one clean, one with guarded and unguarded motion. Skips with a message when Chrome or Node 22 is missing. A few tests give a run its own temp folder and end the run or its browser on purpose, by process id; these are skipped on Windows, the one that ends the browser also where `ps` is missing.
 
 ## Known limitations
 

@@ -1,0 +1,8 @@
+/* slop-lint-disable css/transition-all */
+.a { transition: all 1s; }
+/* slop-lint-disable design/heavy-weight */
+.b { transition: all 1s; font-weight: 900; }
+/* slop-lint-enable design/heavy-weight */
+.c { transition: all 1s; font-weight: 900; }
+/* slop-lint-enable */
+.d { transition: all 1s; }

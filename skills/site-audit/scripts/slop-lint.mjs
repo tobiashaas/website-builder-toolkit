@@ -61,6 +61,7 @@ const LISTS = {
 //   file   check(file, env) for per-file aggregates
 // re may be a RegExp or a function env => RegExp|null. check returns index(es) or {index,message}.
 // Detector option skipAdapters: ['tailwind'] hides it when that adapter has a dedicated rule.
+// Detector option joined: true (scope text) also runs it on text that continues across inline tags ("next <em>level</em>").
 // ---------------------------------------------------------------------------
 const RULES = [
   // ---------------- design ----------------
@@ -283,19 +284,19 @@ const RULES = [
     message: 'Hype word.',
     fix: 'Say what the product does, concretely: the task, the number, the result.',
     detect: [
-      { scope: 'text', re: (env) => langRe(env, LISTS.hypeDe, LISTS.hypeEn) },
+      { scope: 'text', joined: true, re: (env) => langRe(env, LISTS.hypeDe, LISTS.hypeEn) },
     ] },
   { id: 'copy/soft-hype-word', severity: 'warn',
     message: 'Inflated word that usually hides a missing specific.',
     fix: 'Replace with the concrete claim (what changes, for whom, by how much) or delete.',
     detect: [
-      { scope: 'text', re: (env) => langRe(env, LISTS.softHypeDe, LISTS.softHypeEn) },
+      { scope: 'text', joined: true, re: (env) => langRe(env, LISTS.softHypeDe, LISTS.softHypeEn) },
     ] },
   { id: 'copy/ai-phrase', severity: 'warn',
     message: 'Stock phrase typical of generated copy.',
     fix: 'Start with the reader\'s situation or the concrete offer; cut the throat-clearing.',
     detect: [
-      { scope: 'text', re: (env) => langRe(env, LISTS.aiPhraseDe, LISTS.aiPhraseEn) },
+      { scope: 'text', joined: true, re: (env) => langRe(env, LISTS.aiPhraseDe, LISTS.aiPhraseEn) },
     ] },
   { id: 'copy/staccato-slogan', severity: 'warn',
     message: 'Slogan made of clipped sentences ("Plan better. Plan faster. Plan together.").',
@@ -323,12 +324,12 @@ const RULES = [
   { id: 'copy/greeting-headline', severity: 'warn',
     message: 'Greeting as a headline ("Welcome back").',
     fix: 'Lead with the most useful information or the next action, not a greeting.',
-    detect: [{ scope: 'text', ctx: ['heading', 'title'], re: wordRe(LISTS.greeting) }] },
+    detect: [{ scope: 'text', joined: true, ctx: ['heading', 'title'], re: wordRe(LISTS.greeting) }] },
   { id: 'copy/placeholder-content', severity: 'error',
     message: 'Placeholder content left in.',
     fix: 'Replace with real content from the brand profile or the user; never ship filler names or numbers.',
     detect: [
-      { scope: 'text', notCtx: ['placeholder'], re: wordRe(LISTS.placeholder) },
+      { scope: 'text', joined: true, notCtx: ['placeholder'], re: wordRe(LISTS.placeholder) },
       { scope: 'text', notCtx: ['placeholder'], re: /\[(?:X{1,3}|Y|N|Name|Company|Firma|Product|Produkt|Kunde|Client|City|Ort|Date|Datum|TBD|TODO|Insert[^\]\n]{0,30})\]/,
         unless: (m, s, i) => /(?:^|\n)\s*(?:[-*+]|\d+\.)\s*$/.test(s.slice(0, i)) },
       { scope: 'text', notCtx: ['placeholder'], re: /(?<![\d.,])123[.,]456(?!\d)|(?<![\w.-])[\w.-]+@example\.(?:com|org|net)\b/ },
@@ -372,13 +373,13 @@ const RULES = [
   // ---------------- brand (need --brand) ----------------
   { id: 'brand/banned-word', severity: 'error', when: (env) => !!env.brandRe.words,
     message: 'Word banned by the brand profile.', fix: 'Rephrase without it (see banned_words in the brand profile).',
-    detect: [{ scope: 'text', re: (env) => env.brandRe.words }] },
+    detect: [{ scope: 'text', joined: true, re: (env) => env.brandRe.words }] },
   { id: 'brand/banned-phrase', severity: 'error', when: (env) => !!env.brandRe.phrases,
     message: 'Phrase banned by the brand profile.', fix: 'Rephrase (see banned_phrases in the brand profile).',
-    detect: [{ scope: 'text', re: (env) => env.brandRe.phrases }] },
+    detect: [{ scope: 'text', joined: true, re: (env) => env.brandRe.phrases }] },
   { id: 'brand/claim-never', severity: 'error', when: (env) => !!env.brandRe.claims,
     message: 'Claim the brand never makes.', fix: 'Remove it; only state facts listed in the brand profile.',
-    detect: [{ scope: 'text', re: (env) => env.brandRe.claims }] },
+    detect: [{ scope: 'text', joined: true, re: (env) => env.brandRe.claims }] },
   { id: 'brand/address-du', severity: 'error', needs: 'brand + lang de', when: (env) => env.lang === 'de' && env.brand?.address === 'sie',
     message: 'du-address, but the brand profile says address: Sie.', fix: 'Address the reader with Sie/Ihnen/Ihr.',
     detect: [{ scope: 'text', notCtx: ['placeholder'], re: new RegExp(`(?<!${WB})(?:[Dd]u|[Dd]ich|[Dd]ir|[Dd]ein(?:e|en|em|er|es)?|[Ee]uch|[Ee]uer|[Ee]ure[mnrs]?)(?!${WB})`, 'u') }] },
@@ -453,8 +454,10 @@ const RULES = [
         if (b.decls.some((x) => /^(?:box-shadow|border(?:-color|-bottom)?|text-decoration)$/.test(x.prop))) return null;
         return FOCUS_REPLACEMENT_RE.test(f.css) ? null : d.index; } },
       { scope: 'class', check: (s) => {
-        const m = /(?<![\w-])(?:focus:)?outline-(?:none|hidden)(?![\w-])/.exec(s);
-        return m && !/(?:focus|focus-visible|focus-within):(?:[\w-]+:)*(?:ring|outline|border|shadow)/.test(s) ? m.index : null; } },
+        // With or without a variant: outline-none, focus:outline-none, focus-visible:outline-0.
+        const m = /(?<![\w:-])(?:[^\s"'`:]+:)*!?outline-(?:none|hidden|0)(?![\w-])/.exec(s);
+        // A replacement is a focus style that shows something: not the removal itself, nor ring-0, border-0 or shadow-none.
+        return m && !/(?:focus|focus-visible|focus-within)\]?:(?:[\w-]+:)*!?(?!(?:outline-(?:none|hidden|0)|ring-0|border-(?:0|none)|shadow-none)(?![\w-]))(?:ring|outline|border|shadow)/.test(s) ? m.index : null; } },
     ] },
   { id: 'a11y/zoom-disabled', severity: 'error',
     message: 'Pinch zoom disabled (user-scalable=no / maximum-scale=1).',
@@ -538,9 +541,11 @@ const RULES = [
 
 // Meta findings emitted by the engine itself.
 const META_RULES = {
-  'file/minified-skipped': { severity: 'info', message: 'Minified or generated file skipped (most lines > 2000 chars).', fix: 'Lint the source file instead.' },
+  'file/minified-skipped': { severity: 'info', message: 'Minified or generated code skipped.', fix: 'Lint the source file instead; break a hand-written line that is this long.' },
   'file/read-error': { severity: 'info', message: 'File could not be read.', fix: 'Check permissions and encoding.' },
+  'file/unknown-directive': { severity: 'warn', message: 'Directive with text that is no rule id or group.', fix: 'Use rule ids or groups from --list-rules (copy/hype-word, copy/*, copy), or no id for all rules; put the reason after "--".' },
 };
+const MAX_LINE = 2000; // CSS and script lines longer than this count as minified or generated code
 
 // ---------------------------------------------------------------------------
 // Constants used by detectors
@@ -557,7 +562,7 @@ const EXT_KIND = {
   md: 'md', mdx: 'md', json: 'json', txt: 'txt',
 };
 const DEFAULT_EXTS = new Set(['html', 'htm', 'css', 'scss', 'js', 'jsx', 'ts', 'tsx', 'vue', 'svelte', 'php', 'md', 'mdx', 'json', 'txt']);
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.next', '.nuxt', '.svelte-kit', 'coverage', '.cache', 'website-builder']); // website-builder/: toolkit data (profile, audits quoting tells)
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.next', '.nuxt', '.svelte-kit', 'coverage', '.cache', 'website-builder', '_site', 'out', 'storybook-static']); // website-builder/: toolkit data (profile, audits quoting tells); folders whose name starts with a dot are skipped as well
 const SKIP_FILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'composer.lock', '.slop-lint.json']);
 const SEV_RANK = { info: 1, warn: 2, error: 3 };
 
@@ -795,97 +800,235 @@ function brandHasFamily(brand, fam) {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal YAML subset parser (front matter): maps, lists, inline [..] and {..}, scalars
+// Minimal YAML subset parser (front matter): maps, lists, [..] and {..} (also over several lines),
+// > and | block scalars, quoted and plain scalars, # comments
 // ---------------------------------------------------------------------------
-function stripYamlComment(line) {
-  let q = null;
+// Removes the comment of a line. st carries the bracket depth and the last character from line to line inside [..] or {..}.
+function stripYamlComment(line, st = { depth: 0, prev: '' }) {
+  if (!st.depth) st.prev = '';
+  // lead: 0 while only blanks came, 1 after the dashes of list items ("- - "), 2 after anything else.
+  let q = null, end = line.length, lead = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (q) { if (ch === q) q = null; continue; }
-    if (ch === '"' || ch === "'") { q = ch; continue; }
-    if (ch === '#' && (i === 0 || /\s/.test(line[i - 1])) && !/^#[0-9a-fA-F]{3,8}\b/.test(line.slice(i))) return line.slice(0, i).replace(/\s+$/, '');
+    if (q) {
+      if (ch === '\\' && q === '"') i++;
+      else if (ch === q && q === "'" && line[i + 1] === "'") i++;
+      else if (ch === q) { q = null; st.prev = ch; }
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    const first = lead === 0, gap = i > 0 && /\s/.test(line[i - 1]);
+    // A value starts after "key: ", after the dash of a list item, and inside brackets after "[", "{", "," or ":".
+    const valueStart = st.depth ? '[{,:'.includes(st.prev) : (st.prev === ':' && gap) || lead === 1;
+    if (ch === '#' && (i === 0 || gap)) {
+      // "hex: #1E4D3A" is a value. Every other " #" starts a comment, also "#decade-old rule" behind a value.
+      if (!(valueStart && /^#[0-9a-fA-F]+(?=\s*$|\s+#|\s*[,\]}])/.test(line.slice(i)))) { end = i; break; }
+    } else if ((ch === '"' || ch === "'") && (valueStart || first)) q = ch;
+    else if ((ch === '[' || ch === '{') && (st.depth || valueStart || first)) st.depth++;
+    else if ((ch === ']' || ch === '}') && st.depth) st.depth--;
+    st.prev = ch;
+    lead = ch === '-' && lead < 2 && /\s/.test(line[i + 1] || '') ? 1 : 2;
   }
-  return line.replace(/\s+$/, '');
+  st.quote = !!q;
+  return line.slice(0, end).trimEnd();
 }
-function yamlScalar(s) {
+// Splits the inside of [..] or {..} at its commas. A quote counts only where a value starts, so "it's" stays one piece.
+function splitFlow(s) {
+  const out = [];
+  let depth = 0, q = null, cur = '', prev = ',';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) {
+      cur += ch;
+      if ((ch === '\\' && q === '"' && i + 1 < s.length) || (ch === q && q === "'" && s[i + 1] === "'")) cur += s[++i];
+      else if (ch === q) { q = null; prev = ch; }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && '[{,:'.includes(prev)) q = ch;
+    else if ('[{('.includes(ch)) depth++;
+    else if (']})'.includes(ch)) depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) { out.push(cur); cur = ''; prev = ','; continue; }
+    cur += ch;
+    if (!/\s/.test(ch)) prev = ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter((x) => x !== '');
+}
+function yamlScalar(s, strict) {
   s = s.trim();
   if (s === '') return null;
-  if ((s[0] === '"' && s.endsWith('"')) || (s[0] === "'" && s.endsWith("'"))) return s.slice(1, -1);
-  if (s[0] === '[' && s.endsWith(']')) return splitTop(s.slice(1, -1), ',').map((x) => x.trim()).filter((x) => x !== '').map(yamlScalar);
+  if (s.length > 1 && s[0] === '"' && s.endsWith('"')) return s.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  if (s.length > 1 && s[0] === "'" && s.endsWith("'")) return s.slice(1, -1).replace(/''/g, "'");
+  if (s[0] === '[' && s.endsWith(']')) return splitFlow(s.slice(1, -1)).map((x) => yamlScalar(x, strict));
   if (s[0] === '{' && s.endsWith('}')) {
     const o = {};
-    for (const part of splitTop(s.slice(1, -1), ',')) {
-      const i = part.indexOf(':');
-      if (i > 0) o[part.slice(0, i).trim().replace(/^['"]|['"]$/g, '')] = yamlScalar(part.slice(i + 1));
+    for (const part of splitFlow(s.slice(1, -1))) {
+      const m = /^("[^"]*"\s*|'[^']*'\s*|[^:]*):([\s\S]*)$/.exec(part), key = m ? m[1].trim() : '';
+      if (key) o[key.replace(/^['"]|['"]$/g, '')] = yamlScalar(m[2], strict);
+      else if (strict) throw new Error(`cannot place "${part}" inside { }`);
     }
     return o;
   }
+  if (strict && /^["'[{]/.test(s)) throw new Error(`"${s[0]}" is not closed, or text follows after it closes`);
   if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
   if (/^(null|~)$/i.test(s)) return null;
-  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (/^-?\d+(\.\d+)?$/.test(s) && !/^-?0\d/.test(s)) return parseFloat(s); // 001122 stays text: it may be a hex color
   return s;
 }
-function parseYaml(src) {
+// A list item written as "- key: value" on one line carries its text as written under this key.
+const YAML_TEXT = Symbol('text');
+// strict: a line that fits nowhere ends with an error that names the line (firstLine is the number of the first line of src);
+// without it such a line is skipped.
+function parseYaml(src, strict = false, firstLine = 1) {
+  const fail = (n, msg) => { throw new Error(`line ${n}: ${msg}`); };
+  const clip = (s) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
+  const indent = (l) => l.match(/^ */)[0].length;
+  const raw = src.split(/\r?\n/).map((l) => l.replace(/^\t+/, (m) => '  '.repeat(m.length)));
   const L = [];
-  for (const raw of src.split(/\r?\n/)) {
-    const t = stripYamlComment(raw.replace(/^\t+/, (m) => '  '.repeat(m.length)));
-    if (t.trim()) L.push({ ind: t.match(/^ */)[0].length, s: t.trim() });
+  for (let k = 0; k < raw.length; k++) {
+    const n = firstLine + k, st = { depth: 0, prev: '' };
+    const t = stripYamlComment(raw[k], st);
+    if (!t.trim() || /^(?:---|\.\.\.)$/.test(t)) continue;
+    const e = { ind: indent(t), s: t.trim(), n };
+    if (st.depth && !st.quote) {
+      // [..] or {..} that closes on a later line is one value.
+      let j = k, all = e.s;
+      while (st.depth && !st.quote && ++j < raw.length) all += ` ${stripYamlComment(raw[j], st).trim()}`;
+      if (!st.depth) { e.s = all; k = j; }
+      else if (strict) fail(n, st.quote ? 'a quote is not closed' : '"[" or "{" is not closed');
+    } else if (st.quote && strict) fail(n, 'a quote is not closed');
+    const bs = /^((?:-\s+)*-|\S.*:)\s+([>|])[+-]?\d?[+-]?$/.exec(e.s);
+    if (bs) {
+      // Block scalar: the lines below that are deeper than its key are one text; ">" joins them with spaces, "|" keeps
+      // the lines. In "- name: >" the key starts after the dash, so the next key of that item is no part of the text.
+      const base = e.ind + /^(?:-\s+)*/.exec(bs[1])[0].length, body = [];
+      while (k + 1 < raw.length && (!raw[k + 1].trim() || indent(raw[k + 1]) > base)) body.push(raw[++k]);
+      while (body.length && !body[body.length - 1].trim()) body.pop();
+      const cut = Math.min(...body.filter((b) => b.trim()).map(indent));
+      const text = body.map((b) => b.slice(cut).trimEnd()).join('\n');
+      e.s = bs[1];
+      e.val = bs[2] === '>' ? text.replace(/\n+/g, (m) => (m.length === 1 ? ' ' : '\n'.repeat(m.length - 1))) : text;
+    }
+    L.push(e);
   }
   let i = 0;
   const isItem = (s) => s === '-' || s.startsWith('- ');
+  const scalar = (e, s) => { try { return yamlScalar(s, strict); } catch (err) { return fail(e.n, err.message); } };
   function block(ind) {
     if (i >= L.length) return null;
     if (isItem(L[i].s)) {
       const arr = [];
       while (i < L.length && L[i].ind === ind && isItem(L[i].s)) {
-        const rest = L[i].s.slice(1).trimStart();
-        if (rest === '') { i++; arr.push(i < L.length && L[i].ind > ind ? block(L[i].ind) : null); continue; }
-        if (/^[^'"{\[][^:]*:(\s|$)/.test(rest)) { L[i] = { ind: ind + (L[i].s.length - rest.length), s: rest }; arr.push(block(L[i].ind)); }
-        else { arr.push(yamlScalar(rest)); i++; }
+        const e = L[i], rest = e.s.slice(1).trimStart(), at = i;
+        if (rest === '') { i++; arr.push(e.val !== undefined ? e.val : i < L.length && L[i].ind > ind ? block(L[i].ind) : null); continue; }
+        if (strict && isItem(rest)) fail(e.n, `cannot place "${clip(e.s)}" (a list that starts in the line of a list item)`);
+        if (/^[^'"{\[][^:]*:(\s|$)/.test(rest)) {
+          L[i] = { ...e, ind: ind + (e.s.length - rest.length), s: rest };
+          const v = block(L[i].ind);
+          if (i === at + 1 && e.val === undefined && v) v[YAML_TEXT] = rest;
+          arr.push(v);
+        } else { arr.push(scalar(e, rest)); i++; }
       }
       return arr;
     }
+    if (/^[[{]/.test(L[i].s)) return scalar(L[i], L[i++].s); // [..] or {..} on the line after its key
     const obj = {};
     while (i < L.length && L[i].ind === ind && !isItem(L[i].s)) {
-      const m = /^("[^"]*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/.exec(L[i].s);
+      const e = L[i], m = /^("[^"]*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/.exec(e.s);
       i++;
-      if (!m) continue;
+      if (!m) { if (strict) fail(e.n, `cannot place "${clip(e.s)}"`); continue; }
       const key = m[1].replace(/^['"]|['"]$/g, '');
-      if (m[2] !== undefined && m[2] !== '') obj[key] = yamlScalar(m[2]);
+      if (strict && Object.hasOwn(obj, key)) fail(e.n, `key "${key}" is given twice`);
+      if (e.val !== undefined) obj[key] = e.val;
+      else if (m[2] !== undefined && m[2] !== '') obj[key] = scalar(e, m[2]);
       else if (i < L.length && (L[i].ind > ind || (L[i].ind === ind && isItem(L[i].s)))) obj[key] = block(L[i].ind);
       else obj[key] = null;
     }
     return obj;
   }
-  return L.length ? block(L[0].ind) : {};
+  const out = L.length ? block(L[0].ind) : {};
+  if (strict && i < L.length) fail(L[i].n, `cannot place "${clip(L[i].s)}" (a value that goes on in the next line, or an indent that fits no key)`);
+  return out;
 }
+// Keys of the front matter that the linter reads, and the values its rules understand.
+const BRAND_KEYS = ['name', 'address', 'voice', 'register', 'address_overrides', 'gendering', 'motion', 'colors', 'fonts', 'style', 'banned_words', 'banned_phrases', 'claims_never'];
+const BRAND_VALUES = { address: ['Sie', 'du', 'you'], gendering: ['none', 'colon', 'star', 'pair', 'neutral'], motion: ['none', 'subtle', 'expressive'] };
+const HEX_COLOR_RE = /^#?(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// Reads the front matter of a brand profile. What cannot be read as written is an error, never a rule that stays silent.
 function loadBrand(file) {
   const src = fs.readFileSync(file, 'utf8');
-  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(src);
-  const y = parseYaml(m ? m[1] : src) || {};
-  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => x !== null && x !== '').map(String);
+  const m = /^(\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)?)---/.exec(src);
+  let y;
+  try { y = parseYaml(m ? m[2] : src.replace(/^\uFEFF/, ''), true, m ? m[1].split('\n').length : 1); }
+  catch (e) { throw new Error(m ? e.message : `${e.message} (no front matter between two --- lines found, so the whole file was read as YAML)`); }
+  if (!y || typeof y !== 'object' || Array.isArray(y) || !Object.keys(y).length) throw new Error('no key found (a profile is YAML front matter between two --- lines)');
+  const norm = (k) => k.toLowerCase().replace(/[-_\s]/g, '');
+  for (const k of Object.keys(y)) {
+    if (BRAND_KEYS.includes(k)) continue;
+    const near = BRAND_KEYS.find((b) => [norm(b), `${norm(b)}s`, norm(b).replace(/s$/, '')].includes(norm(k)));
+    if (near) throw new Error(`key "${k}": did you mean "${near}"?`);
+  }
+  const empty = (v) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
+  const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const show = (v) => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > 60 ? `${s.slice(0, 60)}…` : s; };
   const str = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v && typeof v === 'object' ? str(v.stance || v.value || v.form) : '');
+  // address, gendering, motion: checked like the style axes. Empty means "not set".
+  const pick = (key, v, label = key) => {
+    if (isMap(v) && ['stance', 'value', 'form'].some((k) => k in v)) v = v.stance || v.value || v.form;
+    if (empty(v)) return '';
+    const hit = BRAND_VALUES[key].find((a) => typeof v === 'string' && a.toLowerCase() === v.trim().toLowerCase());
+    if (!hit) throw new Error(`${label}: "${show(v)}" is not one of ${BRAND_VALUES[key].join(', ')}`);
+    return hit.toLowerCase();
+  };
+  const list = (key) => {
+    if (isMap(y[key])) throw new Error(`${key}: expected a list of texts`);
+    return (Array.isArray(y[key]) ? y[key] : [y[key]]).map((x, n) => {
+      if (empty(x)) return '';
+      if (typeof x !== 'object') return String(x);
+      // "- Kurz gesagt: rundum sorglos" is a map with one pair for YAML; here it is the text as written.
+      if (x[YAML_TEXT] === undefined) throw new Error(`${key}: item ${n + 1} is not a text; put it in quotes`);
+      return x[YAML_TEXT];
+    }).map((x) => readable(x, false).text.trim()).filter(Boolean);
+  };
   const hexes = [];
-  (function walk(v) {
-    if (typeof v === 'string') { if (/^#[0-9a-f]{3,8}$/i.test(v.trim())) hexes.push(v.trim()); }
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
-  })(y.colors);
-  const fonts = (Array.isArray(y.fonts) ? y.fonts : y.fonts ? [y.fonts] : [])
-    .map((f) => (typeof f === 'string' ? f : f && (f.family || f.name)) || '')
-    .map((f) => String(f).split(/[(,]/)[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase()).filter(Boolean);
+  (function walk(v, hex) {
+    if (Array.isArray(v)) v.forEach((x) => walk(x, hex));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, hex || k.toLowerCase() === 'hex');
+    else if (!empty(v) && (hex || String(v).trim()[0] === '#')) {
+      // Under "hex" the # may be missing; elsewhere under colors only a text that starts with # is a color.
+      const s = String(v).trim();
+      if (!HEX_COLOR_RE.test(s)) throw new Error(`colors: "${show(s)}" is not a hex color (3, 4, 6 or 8 hex digits)`);
+      hexes.push(s[0] === '#' ? s : `#${s}`);
+    }
+  })(y.colors, false);
+  const families = [];
+  // fonts: one name, a list of names or of maps with family or name, or a map of roles (heading: …, body: …).
+  (function font(f, where) {
+    if (empty(f)) return;
+    if (typeof f === 'string') families.push(f);
+    else if (Array.isArray(f)) f.forEach((x, n) => font(x, `${where}, item ${n + 1}`));
+    else if (isMap(f) && ('family' in f || 'name' in f)) font(f.family ?? f.name, where);
+    else if (isMap(f) && where === 'fonts') for (const [k, x] of Object.entries(f)) font(x, `fonts.${k}`);
+    else throw new Error(`${where}: "${show(f)}" is not a font family`);
+  })(y.fonts, 'fonts');
+  const fonts = families.map((f) => f.split(/[(,]/)[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase()).filter(Boolean);
+  const overrides = empty(y.address_overrides) ? [] : Array.isArray(y.address_overrides) ? y.address_overrides : [y.address_overrides];
   return {
     name: y.name || '',
-    address: str(y.address ?? y.voice?.address),
-    gendering: str(y.gendering ?? y.voice?.gendering),
-    motion: str(y.motion),
-    banned_words: list(y.banned_words),
-    banned_phrases: list(y.banned_phrases),
-    claims_never: list(y.claims_never),
+    address: pick('address', y.address ?? y.voice?.address),
+    gendering: pick('gendering', y.gendering ?? y.voice?.gendering),
+    motion: pick('motion', y.motion),
+    banned_words: list('banned_words'),
+    banned_phrases: list('banned_phrases'),
+    claims_never: list('claims_never'),
     register: str(y.register),
-    address_overrides: (Array.isArray(y.address_overrides) ? y.address_overrides : [])
-      .filter((o) => o && o.path && o.address)
-      .map((o) => ({ path: String(o.path), address: str(o.address), re: globToRe(String(o.path)) })),
+    address_overrides: overrides.map((o, n) => {
+      const where = `address_overrides, item ${n + 1}`;
+      if (!isMap(o)) throw new Error(`${where}: expected a map with path and address`);
+      if (empty(o.path) && empty(o.address)) return null;
+      if (empty(o.path) || empty(o.address)) throw new Error(`${where}: needs both path and address`);
+      return { path: String(o.path), address: pick('address', o.address, `${where}: address`), re: globToRe(String(o.path)) };
+    }).filter(Boolean),
     fonts,
     style: y.style,
     _hex: hexes,
@@ -929,7 +1072,7 @@ function loadSetup(dataDir) {
 }
 
 function createFile(rel, raw, kind, ext) {
-  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], blockText: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
+  return { rel, raw, kind, ext, cssRanges: [], inline: [], classSegs: [], textSegs: [], joined: [], blockText: [], fences: [], marks: { imgNoAlt: [], imgLazyHigh: [], navMenuRole: [], navHashToggle: [] }, htmlLang: null };
 }
 function lineInfo(raw) {
   const starts = [0];
@@ -940,9 +1083,67 @@ function lineInfo(raw) {
     return { line: lo + 1, col: idx - starts[lo] + 1 };
   };
 }
+// HTML entities in common use. Numeric ones (&#252; or &#xFC;) are decoded as well.
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00A0', shy: '\u00AD', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '\u200C', zwj: '\u200D',
+  ndash: '–', mdash: '—', hellip: '…', lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›',
+  bull: '•', middot: '·', copy: '©', reg: '®', trade: '™', euro: '€', pound: '£', yen: '¥', cent: '¢', sect: '§', para: '¶', deg: '°', micro: 'µ',
+  plusmn: '±', times: '×', divide: '÷', minus: '−', frac12: '½', frac14: '¼', frac34: '¾', sup2: '²', sup3: '³', larr: '←', rarr: '→', uarr: '↑', darr: '↓',
+  auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', agrave: 'à', aacute: 'á', acirc: 'â', atilde: 'ã', aring: 'å', aelig: 'æ', ccedil: 'ç',
+  egrave: 'è', eacute: 'é', ecirc: 'ê', euml: 'ë', igrave: 'ì', iacute: 'í', icirc: 'î', iuml: 'ï', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc: 'ô', otilde: 'õ', oslash: 'ø',
+  oelig: 'œ', ugrave: 'ù', uacute: 'ú', ucirc: 'û', yacute: 'ý', yuml: 'ÿ', Agrave: 'À', Aacute: 'Á', Acirc: 'Â', Aring: 'Å', AElig: 'Æ', Ccedil: 'Ç', Egrave: 'È', Eacute: 'É',
+  Ecirc: 'Ê', Iacute: 'Í', Ntilde: 'Ñ', Oacute: 'Ó', Ocirc: 'Ô', Oslash: 'Ø', OElig: 'Œ', Uacute: 'Ú',
+};
+const READ_RE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,30}));|[\u00AD\u200B\u00A0\u202F\u2007\u2010\u2011]/g;
+// Text as a reader sees it: entities decoded, soft hyphens and zero-width spaces dropped, a no-break space is a space,
+// a non-breaking hyphen is a hyphen. map is null while every character is still at its place; else it lists
+// [index in text, index in s] for each place from where the two run in step again.
+function readable(s, entities = true) {
+  if (!/[&\u00AD\u200B\u00A0\u202F\u2007\u2010\u2011]/.test(s)) return { text: s, map: null };
+  let text = '', last = 0, map = null;
+  for (const m of s.matchAll(READ_RE)) {
+    let ch = m[0];
+    if (ch[0] === '&') {
+      if (!entities) continue;
+      const code = m[3] ? null : parseInt(m[1] || m[2], m[1] ? 10 : 16);
+      ch = m[3] ? (Object.hasOwn(ENTITIES, m[3]) ? ENTITIES[m[3]] : undefined) : code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF) ? String.fromCodePoint(code) : undefined;
+      if (ch === undefined) continue;
+    }
+    const to = ch === '\u00AD' || ch === '\u200B' ? '' : ch === '\u2010' || ch === '\u2011' ? '-' : /[\u00A0\u202F\u2007]/.test(ch) ? ' ' : ch;
+    text += s.slice(last, m.index) + to;
+    last = m.index + m[0].length;
+    if (to.length !== m[0].length) {
+      if (!map) map = [[0, 0]];
+      if (to) map.push([text.length - to.length, m.index]);
+      map.push([text.length, last]);
+    }
+  }
+  return { text: text + s.slice(last), map };
+}
+// Offset in the file of character i of a text segment.
+function segPos(seg, i) {
+  if (!seg.map) return seg.start + i;
+  let lo = 0, hi = seg.map.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (seg.map[mid][0] <= i) lo = mid; else hi = mid - 1; }
+  return seg.start + seg.map[lo][1] + (i - seg.map[lo][0]);
+}
+// Returns the segment in any case; only text with a letter is kept for the text rules.
 function pushText(f, start, text, ctx) {
   const masked = maskRe(maskRe(text, URL_RE), /\{\{[\s\S]*?\}\}/g);
-  if (/\p{L}/u.test(masked)) f.textSegs.push({ start, text: masked, ctx: new Set(ctx) });
+  const seg = { start, ...readable(masked, f.kind !== 'txt' && f.kind !== 'json'), ctx: new Set(ctx) };
+  if (/\p{L}/u.test(seg.text)) f.textSegs.push(seg);
+  return seg;
+}
+// A run of text pieces that inline tags split up ("next <em>level</em>"), as one text.
+function joinRun(f, run) {
+  let text = '', ctx = null;
+  const map = [];
+  for (const p of run) {
+    for (const [t, s] of p.map || [[0, 0]]) map.push([text.length + t, p.start + s]);
+    text += p.text;
+    if (p.ctx) ctx = ctx ? new Set([...ctx].filter((c) => p.ctx.has(c))) : p.ctx;
+  }
+  if (/\p{L}/u.test(text)) f.joined.push({ start: 0, text, map, ctx: ctx || new Set() });
 }
 function maskBraces(s) {
   let out = '', depth = 0;
@@ -955,19 +1156,22 @@ function maskBraces(s) {
 }
 
 const TEXT_BLOCK_RE = /^(?:h[1-6]|p|span|div|li)$/;
+// Tags that sit inside a sentence. The text on both sides of them is also read as one run (f.joined).
+const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'data', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'mark', 'nobr', 'q', 's', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr']);
 function analyzeMarkup(f, work, from, to, jsx) {
   const stack = [];
-  let last = from;
+  let last = from, run = [];
   const re = new RegExp(TAG_RE.source, 'g');
   re.lastIndex = from;
+  const endRun = () => { if (run.filter((p) => p.ctx).length > 1) joinRun(f, run); run = []; };
   const handleText = (start, text) => {
-    if (!text.trim()) return;
-    if (jsx && !stack.length) return;
+    if (!text.trim()) { if (text && run.length) run.push({ start, text: ' ' }); return; }
+    if (jsx && !stack.length) return endRun();
     let t = maskBraces(text);
-    if (jsx && CODEISH_RE.test(t)) return;
+    if (jsx && CODEISH_RE.test(t)) return endRun();
     const ctx = new Set();
     for (const e of stack) for (const c of e.ctx) ctx.add(c);
-    pushText(f, start, t, ctx);
+    run.push(pushText(f, start, t, ctx));
   };
   let m;
   while ((m = re.exec(work)) && m.index < to) {
@@ -975,11 +1179,16 @@ function analyzeMarkup(f, work, from, to, jsx) {
     last = re.lastIndex;
     if (m[0].startsWith('<!--')) continue;
     const closing = m[1] === '/', name = m[2].toLowerCase(), attrs = m[3] || '', self = m[4] === '/';
+    // <br> separates words, <wbr> and the other inline tags separate nothing, every other tag ends the run.
+    if (name === 'br') { if (run.length) run.push({ start: m.index, text: ' ' }); }
+    else if (!INLINE_TAGS.has(name)) endRun();
     if (closing) {
       const k = stack.map((e) => e.name).lastIndexOf(name);
       if (k !== -1) {
         // Whole text of a heading, paragraph or label, tags blanked so that positions stay right.
-        if (TEXT_BLOCK_RE.test(name) && !jsx) f.blockText.push({ start: stack[k].from, text: maskRe(work.slice(stack[k].from, m.index), /<[^>]*>/g) });
+        // A "<" in the text that no ">" follows must not cost a scan to the end of the block for each of them: a tag is
+        // read up to the next bracket, or, with a "<" inside it, for at most 2000 characters (MAX_LINE).
+        if (TEXT_BLOCK_RE.test(name) && !jsx) f.blockText.push({ start: stack[k].from, text: maskRe(work.slice(stack[k].from, m.index), /<(?:[^<>]*|[^>]{0,2000})>/g) });
         stack.length = k;
       }
       continue;
@@ -1000,6 +1209,7 @@ function analyzeMarkup(f, work, from, to, jsx) {
     if (!self && !VOID_TAGS.has(name)) stack.push({ name, ctx, from: re.lastIndex, ...nav });
   }
   handleText(last, work.slice(last, to));
+  endRun();
 }
 
 // Menu roles and dead submenu triggers inside <nav>. Returns the state the element passes on to its children.
@@ -1086,11 +1296,12 @@ function analyzeMarkdown(f, mdCode) {
         if (!mdCode) { /* fenced code is usually an example; lint it only with --md-code */ }
         else if (/^(?:css|scss|less)$/.test(fence.lang)) f.cssRanges.push([fence.start, lineStart]);
         else if (/^(?:html|htm|vue|svelte|jsx|tsx|xml)$/.test(fence.lang)) analyzeMarkup(f, work, fence.start, lineStart, /sx$/.test(fence.lang));
+        f.fences.push([fence.open, off]);
         fence = null;
       }
       continue;
     }
-    if (fm) { flush(); fence = { marker: fm[1], lang: fm[2].toLowerCase(), start: off }; continue; }
+    if (fm) { flush(); fence = { marker: fm[1], lang: fm[2].toLowerCase(), start: off, open: lineStart }; continue; }
     if (!l.trim()) { flush(); prevBlank = true; continue; }
     if (!para && prevBlank && /^(?: {4}|\t)/.test(l) && !/^\s*(?:[-*+]|\d+\.)\s/.test(l)) { prevBlank = false; continue; }
     prevBlank = false;
@@ -1105,20 +1316,23 @@ function analyzeMarkdown(f, mdCode) {
     para.parts.push(ml.replace(/^(\s*)>/, '$1 '));
   }
   flush();
+  if (fence) f.fences.push([fence.open, raw.length]);
 }
 function mdMaskLine(f, l, lineStart, extraCtx) {
   let s = maskRe(l, /(`+)[^`]*?\1/g);
-  s = s.replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (m, alt, src, idx) => {
+  // A line can be very long. A bracket that is never closed must not cost a scan to its end: what stands between two
+  // brackets is at most 2000 characters long (MAX_LINE), except a link target without a blank and a tag without "<".
+  s = s.replace(/!\[([^\]]{0,2000})\]\(([^)\s]*(?:\s[^)]{0,2000})?)\)/g, (m, alt, src, idx) => {
     if (!alt.trim()) f.marks.imgNoAlt.push(lineStart + idx);
     else pushText(f, lineStart + idx + 2, alt, ['attr']);
     return blank(m);
   });
-  s = s.replace(/\[([^\]\n]+)\](?:\(([^)]*)\)|\[[^\]]*\])/g, (m, text, dest, idx) => {
+  s = s.replace(/\[([^\]\n]{1,2000})\](?:\(([^)\s]*(?:\s[^)]{0,2000})?)\)|\[[^\]]{0,2000}\])/g, (m, text, dest, idx) => {
     pushText(f, lineStart + idx + 1, text, ['link', ...extraCtx]);
     return blank(m);
   });
-  s = s.replace(/<img\b[^>]*>/gi, (m, idx) => { if (!/\balt\s*=/.test(m)) f.marks.imgNoAlt.push(lineStart + idx); return blank(m); });
-  s = maskRe(s, /<\/?[A-Za-z][^>]*>/g);
+  s = s.replace(/<img\b(?:[^<>]*|[^>]{0,2000})>/gi, (m, idx) => { if (!/\balt\s*=/.test(m)) f.marks.imgNoAlt.push(lineStart + idx); return blank(m); });
+  s = maskRe(s, /<\/?[A-Za-z](?:[^<>]*|[^>]{0,2000})>/g);
   return maskRe(s, URL_RE);
 }
 function analyzeJson(f) {
@@ -1231,28 +1445,85 @@ function detectLang(f) {
 }
 
 // ---------------------------------------------------------------------------
-// Inline directives: slop-lint-disable-next-line, -disable-line, -disable-file, -disable / -enable
+// Inline directives, read from comments only: slop-lint- plus disable-next-line, disable-line, disable-file,
+// disable or enable, then rule ids, then "--" or ":" and the reason
 // ---------------------------------------------------------------------------
-function parseDirectives(raw) {
-  const lines = raw.split('\n');
-  const byLine = new Map(), file = [], ranges = [];
-  let open = null;
-  const ids = (rest) => {
-    const r = rest.split(/-->|\*\/|\}/)[0].match(/[a-z0-9-]+\/[a-z0-9*-]+|(?<![\w/])\*(?![\w/])|(?<![\w/])[a-z]+(?=\s*(?:,|$))/gi);
-    return r && r.length ? r : ['*'];
-  };
-  lines.forEach((l, idx) => {
-    for (const m of l.matchAll(/slop-lint-(disable-next-line|disable-line|disable-file|disable|enable)\b([^\n]*)/g)) {
-      const list = ids(m[2]), ln = idx + 1;
-      if (m[1] === 'disable-next-line') byLine.set(ln + 1, [...(byLine.get(ln + 1) || []), ...list]);
-      else if (m[1] === 'disable-line') byLine.set(ln, [...(byLine.get(ln) || []), ...list]);
-      else if (m[1] === 'disable-file') file.push(...list);
-      else if (m[1] === 'disable') open = { from: ln, ids: list };
-      else if (m[1] === 'enable' && open) { ranges.push({ ...open, to: ln }); open = null; }
+const RULE_IDS = new Set([...RULES.map((r) => r.id), ...Object.keys(META_RULES)]);
+const RULE_GROUPS = new Set([...RULE_IDS].map((id) => id.split('/')[0]));
+const DIRECTIVE_RE = /slop-lint-(disable-next-line|disable-line|disable-file|disable|enable)\b([^\n]*)/g;
+const C_BLOCK = String.raw`\/\*[\s\S]*?\*\/`, C_LINE = String.raw`(?<![:\\'"])\/\/[^\n]*`, C_HTML = String.raw`<!--[\s\S]*?-->`;
+// The comments of a file as [start, end] offsets, end before the closing mark. Only they can hold a directive.
+function commentSpans(f) {
+  const raw = f.raw, out = [];
+  // Every match of src between from and to is a comment, unless it filled group 1 (quoted text, inline code).
+  const scan = (src, from = 0, to = raw.length) => {
+    const re = new RegExp(src, 'g');
+    re.lastIndex = from;
+    for (let m; (m = re.exec(raw)) && m.index < to;) {
+      if (m[1] === undefined) out.push([m.index, Math.min(to, re.lastIndex) - (m[0].startsWith('<!--') ? 3 : m[0].startsWith('/*') ? 2 : 0)]);
     }
-  });
-  if (open) ranges.push({ ...open, to: Infinity });
-  return { byLine, file, ranges };
+  };
+  const inside = (re, src) => { for (const m of raw.matchAll(re)) scan(src, m.index, m.index + m[0].length); };
+  if (f.kind === 'css' || f.kind === 'script') scan(`${C_BLOCK}|${C_LINE}`);
+  else if (f.kind === 'json') scan(String.raw`("(?:[^"\\\n]|\\.)*")|${C_BLOCK}|\/\/[^\n]*`);
+  else if (f.kind === 'txt') scan(`${C_HTML}|${C_BLOCK}|${C_LINE}`);
+  else if (f.kind === 'md') {
+    // Inline code and fences hold examples: a comment inside them is text. MDX also has {/* */}.
+    scan('(`+)[^`\\n]*?\\1|' + C_HTML + (f.ext === 'mdx' ? `|${C_BLOCK}` : ''));
+    return out.filter(([a]) => !f.fences.some(([x, y]) => a >= x && a < y));
+  } else {
+    scan(C_HTML);
+    inside(/<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, `${C_BLOCK}|${C_LINE}`);
+    if (f.ext === 'php') inside(/<\?(?:php|=)?[\s\S]*?(?:\?>|$)/g, String.raw`${C_BLOCK}|(?<![:\\'"])(?:\/\/|#)(?:(?!\?>)[^\n])*`);
+  }
+  return out;
+}
+// The rule ids of a directive: what stands between its name and the first "--" or ":".
+// Returns { ids, unknown }: unknown is the text that is no rule id or group, if there is any to report.
+function directiveIds(rest) {
+  const area = rest.split(/--|:/)[0].trim();
+  if (!area) return { ids: ['*'] };
+  const toks = [...area.matchAll(/([^\s,]+)\s*(,?)/g)].map((m) => ({ raw: m[1], id: m[1].toLowerCase().replace(/[.;]+$/, ''), comma: m[2] === ',' }));
+  const known = (t) => t === '*' || RULE_IDS.has(t) || RULE_GROUPS.has(t.endsWith('/*') ? t.slice(0, -2) : t);
+  const ids = [], typos = [];
+  let i = 0;
+  for (; i < toks.length; i++) {
+    if (known(toks[i].id)) ids.push(toks[i].id);
+    // "copy/hype-wrod", or any word after a comma, is meant as an id: report it, keep reading.
+    else if ((i && toks[i - 1].comma) || /^[a-z0-9-]+\/[a-z0-9*-]+$/.test(toks[i].id)) typos.push(toks[i].raw);
+    else break;
+  }
+  // Words after the ids are a reason without "--". A group name right before them ("brand voice") is part of it,
+  // unless it is the first word.
+  if (i < toks.length) while (ids.length > 1 && !ids[ids.length - 1].includes('/') && ids[ids.length - 1] !== '*') ids.pop();
+  return ids.length ? { ids, unknown: typos.join(', ') } : { ids, unknown: area };
+}
+function parseDirectives(f, pos) {
+  const dir = { byLine: new Map(), file: [], ranges: new Map(), unknown: [] };
+  if (!f.raw.includes('slop-lint-')) return dir;
+  const found = new Map();
+  for (const [a, b] of commentSpans(f)) for (const m of f.raw.slice(a, b).matchAll(DIRECTIVE_RE)) found.set(a + m.index, m);
+  // Ranges are kept per rule id: a second disable does not end the first, enable <id> ends only that id.
+  const open = new Map();
+  const close = (id, to) => { (dir.ranges.get(id) || dir.ranges.set(id, []).get(id)).push({ from: open.get(id), to }); open.delete(id); };
+  for (const at of [...found.keys()].sort((x, y) => x - y)) {
+    const [, name, rest] = found.get(at), ln = pos(at).line;
+    let { ids, unknown } = directiveIds(rest);
+    if (unknown) dir.unknown.push({ index: at, text: unknown, none: !ids.length });
+    if (name === 'enable') {
+      // An enable that names nothing known ends every range: never leave more disabled than was asked for.
+      if (!ids.length) ids = ['*'];
+      for (const id of [...open.keys()]) if (ids.some((p) => idMatches(p, id))) close(id, ln);
+    } else if (name === 'disable') {
+      for (const id of RULE_IDS) if (!open.has(id) && ids.some((p) => idMatches(p, id))) open.set(id, ln);
+    } else if (name === 'disable-file') dir.file.push(...ids);
+    else {
+      const target = name === 'disable-next-line' ? ln + 1 : ln;
+      dir.byLine.set(target, [...(dir.byLine.get(target) || []), ...ids]);
+    }
+  }
+  for (const id of [...open.keys()]) close(id, Infinity);
+  return dir;
 }
 function idMatches(pattern, id) {
   if (pattern === '*' || pattern === id) return true;
@@ -1262,22 +1533,45 @@ function idMatches(pattern, id) {
 function isDisabled(dir, id, line) {
   if (dir.file.some((p) => idMatches(p, id))) return true;
   if ((dir.byLine.get(line) || []).some((p) => idMatches(p, id))) return true;
-  return dir.ranges.some((r) => line >= r.from && line <= r.to && r.ids.some((p) => idMatches(p, id)));
+  return (dir.ranges.get(id) || []).some((r) => line >= r.from && line <= r.to);
 }
 
 // ---------------------------------------------------------------------------
 // Engine
 // ---------------------------------------------------------------------------
+// Emphasis and quote spans in prose. A mark opens only with no letter or digit before it and no space after it,
+// and closes the other way round: 24" opens nothing, the * in Kund*innen neither. **…** is taken before *…*.
+const MENTION_RE = (() => {
+  // A span is at most MAX_LINE characters long: an opening mark that is never closed must not cost a scan to the end of a long line.
+  const span = (open, close, inner) => String.raw`(?<![\p{L}\p{N}])${open}(?=\S)${inner}{0,${MAX_LINE}}?(?<=\S)${close}(?![\p{L}\p{N}])`;
+  return new RegExp([
+    span(String.raw`\*\*`, String.raw`\*\*`, String.raw`(?:(?!\*\*)[^\n])`), span('__', '__', String.raw`(?:(?!__)[^\n])`),
+    span(String.raw`(?<!\*)\*(?!\*)`, String.raw`\*(?!\*)`, String.raw`[^*\n]`), span('(?<!_)_(?!_)', '_(?!_)', String.raw`[^_\n]`),
+    span('"', '"', String.raw`[^"\n]`), span('“', '”', String.raw`[^”\n]`), span('„', '[“”]', String.raw`[^“”\n]`),
+    span('‘', '’', String.raw`[^\n]`), span('»', '«', String.raw`[^«\n]`),
+  ].join('|'), 'gu');
+})();
 function quotedRanges(s) {
-  return [...s.matchAll(/"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|‘[^’\n]*’|»[^«\n]*«|\*[^*\n]+\*|_[^_\n]+_/g)].map((m) => [m.index, m.index + m[0].length]);
+  return [...s.matchAll(MENTION_RE)].map((m) => [m.index, m.index + m[0].length]);
+}
+// Is index i inside one of the ranges? They are sorted and do not overlap.
+function inRanges(ranges, i) {
+  let lo = 0, hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (i < ranges[mid][0]) hi = mid - 1; else if (i >= ranges[mid][1]) lo = mid + 1; else return true;
+  }
+  return false;
 }
 // Docs often list tells ("Hype words: supercharge, seamless, unlock"). When a line holds two or more
 // hits of one rule and every hit stands alone between list separators, treat them as mentions.
 function dropMentionLists(raw, hits) {
   const byLine = new Map();
+  let ls = 0, le = -1;
   for (const h of hits) {
     if (h.end === undefined) continue;
-    const ls = raw.lastIndexOf('\n', h.index - 1) + 1;
+    // The hits come sorted by place, so the line is looked up only when a hit lies past the last one found.
+    if (h.index > le) { ls = raw.lastIndexOf('\n', h.index - 1) + 1; le = raw.indexOf('\n', h.index); if (le === -1) le = raw.length; }
     (byLine.get(ls) || byLine.set(ls, []).get(ls)).push(h);
   }
   const drop = new Set();
@@ -1314,6 +1608,7 @@ function lintFile(f, cfg) {
     adapters: cfg.adapters, brand, brandRe: cfg.brandRe, palette: cfg.palette, fonts: cfg.brand?.fonts || [], t: cfg.thresholds, style: cfg.style,
   };
   const prose = f.kind === 'md' || f.kind === 'txt';
+  const joinedText = f.joined.length ? f.textSegs.concat(f.joined) : f.textSegs;
   const findings = [];
   for (const rule of RULES) {
     const sev = cfg.overrides[rule.id] ?? rule.severity;
@@ -1321,21 +1616,23 @@ function lintFile(f, cfg) {
     if (rule.adapter && !env.adapters.has(rule.adapter)) continue;
     if (rule.when && !rule.when(env)) continue;
     const ruleHits = [];
+    // In docs, quoted or emphasized words are usually mentions, not use. A brand rule holds for them as well.
+    const mentions = prose && !rule.id.startsWith('brand/');
     for (const d of rule.detect) {
       if (d.skipAdapters && d.skipAdapters.some((a) => env.adapters.has(a))) continue;
       const re = typeof d.re === 'function' ? d.re(env) : d.re;
       let hits = [];
       if (d.scope === 'text') {
-        for (const seg of f.textSegs) {
+        for (const seg of d.joined ? joinedText : f.textSegs) {
           if (d.ctx && !d.ctx.some((c) => seg.ctx.has(c))) continue;
           if (d.notCtx && d.notCtx.some((c) => seg.ctx.has(c))) continue;
-          let h = d.check ? normalizeHits(d.check(seg.text, env), seg.start) : runRegex(re, seg.text, seg.start, d.unless);
-          if (prose && !rule.mentionsOk && h.length) {
-            // In docs, quoted or emphasized words are usually mentions, not use.
-            const q = quotedRanges(seg.text);
-            h = h.filter((x) => !q.some(([a, b]) => x.index - seg.start >= a && x.index - seg.start < b));
+          let h = d.check ? normalizeHits(d.check(seg.text, env)) : runRegex(re, seg.text, 0, d.unless);
+          if (mentions && !rule.mentionsOk && h.length) {
+            const q = seg.quoted || (seg.quoted = quotedRanges(seg.text));
+            h = h.filter((x) => !inRanges(q, x.index));
           }
-          hits.push(...h);
+          // From the place in the text back to the place in the file.
+          for (const x of h) hits.push({ ...x, index: segPos(seg, x.index), ...(x.end === undefined ? {} : { end: segPos(seg, x.end) }) });
         }
       } else if (d.scope === 'blocktext') {
         for (const seg of f.blockText) hits.push(...normalizeHits(d.check(seg.text, env), seg.start));
@@ -1357,7 +1654,7 @@ function lintFile(f, cfg) {
       ruleHits.push(...hits);
     }
     ruleHits.sort((a, b) => a.index - b.index);
-    if (prose) dropMentionLists(f.raw, ruleHits);
+    if (mentions) dropMentionLists(f.raw, ruleHits);
     let lastEnd = -1;
     for (const h of ruleHits) {
       if (h.end !== undefined && h.index < lastEnd) continue; // overlapping matches of one rule count once
@@ -1368,29 +1665,46 @@ function lintFile(f, cfg) {
   return findings;
 }
 
+// A finding of the engine itself that the config sets to "off" is not reported, like any other rule.
+const on = (list) => list.filter((x) => x.severity !== 'off');
 function lintPath(abs, rel, cfg) {
   let raw;
-  try { raw = fs.readFileSync(abs, 'utf8'); } catch {
-    return [mkMeta(rel, 'file/read-error', cfg)];
+  try { raw = fs.readFileSync(abs, 'utf8'); } catch (e) {
+    // Something was not checked: the run ends with exit 2.
+    process.stderr.write(`slop-lint: cannot read ${rel}${e.code ? ` (${e.code})` : ''}\n`);
+    cfg.unreadable.push(rel);
+    return on([mkMeta(rel, 'file/read-error', cfg)]);
   }
-  const ext = path.extname(abs).slice(1).toLowerCase();
-  if (/\.min\.[a-z]+$/i.test(abs)) return [mkMeta(rel, 'file/minified-skipped', cfg)];
-  // Rendered pages (DOM dumps, server output) often sit on very few lines: reflow HTML at tag boundaries.
-  if ((ext === 'html' || ext === 'htm') && raw.split('\n').some((l) => l.length > 2000)) {
-    raw = raw.replace(/>\s*</g, '>\n<').replace(/\}(?=[^\n])/g, '}\n');
-  }
-  {
+  const ext = path.extname(abs).slice(1).toLowerCase(), kind = EXT_KIND[ext] || 'txt';
+  if (/\.min\.[a-z]+$/i.test(abs)) return on([mkMeta(rel, 'file/minified-skipped', cfg, 1, 'File skipped: ".min." in its name marks it as minified.')]);
+  const meta = [];
+  // A very long line in a CSS or script file is minified or generated code. Prose, HTML and JSON are linted
+  // at any line length, and positions are always those of the file on disk.
+  if (kind === 'css' || kind === 'script') {
     const lines = raw.split('\n');
-    const long = lines.filter((l) => l.length > 2000).length;
-    if (long && long / lines.length > 0.2) return [mkMeta(rel, 'file/minified-skipped', cfg)];
-    // Blank single overlong lines (inline SVG paths, embedded CSS blobs) but keep line numbers.
-    if (long) raw = lines.map((l) => (l.length > 2000 ? '' : l)).join('\n');
+    const long = [];
+    lines.forEach((l, i) => { if (l.length > MAX_LINE) long.push(i); });
+    const total = lines.length - (lines.length > 1 && !lines[lines.length - 1] ? 1 : 0); // the piece after the last line break is no line
+    if (long.length / total > 0.2) {
+      return on([mkMeta(rel, 'file/minified-skipped', cfg, 1, `File skipped as minified or generated code: ${long.length} of ${total} lines are longer than ${MAX_LINE} characters.`)]);
+    }
+    // Single long lines (an embedded blob) are emptied, with a finding each; line numbers stay.
+    for (const i of long) {
+      meta.push(mkMeta(rel, 'file/minified-skipped', cfg, i + 1, `Line skipped as minified or generated code: ${lines[i].length} characters (limit ${MAX_LINE}).`));
+      lines[i] = '';
+    }
+    if (long.length) raw = lines.join('\n');
   }
   const f = buildModel(rel, raw, ext, { mdCode: cfg.mdCode });
   const pos = lineInfo(raw);
-  const dir = parseDirectives(raw);
+  const dir = parseDirectives(f, pos);
+  for (const u of dir.unknown) {
+    const { line, col } = pos(u.index);
+    const text = u.text.length > 60 ? `${u.text.slice(0, 60)}…` : u.text;
+    meta.push(mkMeta(rel, 'file/unknown-directive', cfg, line, `Directive text "${text}" is no rule id or group${u.none ? '; the directive disables nothing' : ''}.`, col));
+  }
   const seen = new Set();
-  const out = [];
+  const out = on(meta).filter((x) => !isDisabled(dir, x.rule, x.line));
   for (const x of lintFile(f, cfg)) {
     const { line, col } = pos(Math.max(0, Math.min(x.index, raw.length)));
     const key = `${x.rule}:${line}:${col}`;
@@ -1400,9 +1714,9 @@ function lintPath(abs, rel, cfg) {
   }
   return out.sort((a, b) => a.line - b.line || a.column - b.column);
 }
-function mkMeta(rel, id, cfg) {
+function mkMeta(rel, id, cfg, line = 1, message, column = 1) {
   const m = META_RULES[id];
-  return { file: rel, line: 1, column: 1, severity: cfg.overrides[id] ?? m.severity, rule: id, message: m.message, fix: m.fix };
+  return { file: rel, line, column, severity: cfg.overrides[id] ?? m.severity, rule: id, message: message || m.message, fix: m.fix };
 }
 
 // ---------------------------------------------------------------------------
@@ -1419,17 +1733,38 @@ function globToRe(g) {
   }
   return new RegExp(`^(?:${re})$|^(?:${re})/`);
 }
-function walk(p, out, cfg) {
-  let st;
-  try { st = fs.statSync(p); } catch { process.stderr.write(`slop-lint: cannot read ${p}\n`); return; }
+const lintable = (p) => DEFAULT_EXTS.has(path.extname(p).slice(1).toLowerCase()) && !SKIP_FILES.has(path.basename(p));
+// ent is the directory entry of a path found while walking. A path named on the command line has none and is always linted.
+function walk(p, out, cfg, ent) {
   const rel = path.relative(process.cwd(), p).split(path.sep).join('/') || path.basename(p);
+  // Hidden folders hold tools and their data, not the site.
+  const skipped = ent && (SKIP_DIRS.has(ent.name) || ent.name.startsWith('.'));
+  let isDir;
+  if (ent && ent.isSymbolicLink()) {
+    // Links are not followed: no endless walk, no file twice. A link to something that would have been checked is
+    // named at the end of the run, so a linked content folder is not left out silently.
+    let to = null;
+    try { to = fs.statSync(p); } catch { /* the link points nowhere */ }
+    if (to && (to.isDirectory() ? !skipped : lintable(p)) && !cfg.ignore.some((re) => re.test(rel))) cfg.links.push(rel);
+    return;
+  }
+  if (ent) {
+    isDir = ent.isDirectory();
+    if (isDir && skipped) return;
+  } else {
+    try { isDir = fs.statSync(p).isDirectory(); } catch { process.stderr.write(`slop-lint: cannot read ${p}\n`); return; }
+  }
   if (cfg.ignore.some((re) => re.test(rel))) return;
-  if (st.isDirectory()) {
-    for (const e of fs.readdirSync(p).sort()) {
-      if (SKIP_DIRS.has(e)) continue;
-      walk(path.join(p, e), out, cfg);
+  if (isDir) {
+    let list;
+    try { list = fs.readdirSync(p, { withFileTypes: true }); } catch (e) {
+      // The rest is still linted, but the run ends with exit 2: something was not checked.
+      process.stderr.write(`slop-lint: cannot read folder ${rel}${e.code ? ` (${e.code})` : ''}\n`);
+      cfg.unreadable.push(rel);
+      return;
     }
-  } else if (DEFAULT_EXTS.has(path.extname(p).slice(1).toLowerCase()) && !SKIP_FILES.has(path.basename(p))) {
+    for (const e of list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) walk(path.join(p, e.name), out, cfg, e);
+  } else if (lintable(p)) {
     out.push({ abs: p, rel });
   }
 }
@@ -1468,6 +1803,10 @@ function usage(err) {
   if (err) { process.stderr.write(`slop-lint: ${err}\n${txt}`); process.exit(2); }
   process.stdout.write(txt); process.exit(0);
 }
+// A config, profile or direction file that cannot be used: the message alone, without the option list.
+function fail(err) { process.stderr.write(`slop-lint: ${err}\n`); process.exit(2); }
+// A path as the user would type it: relative to the current folder when it lies inside it.
+const shown = (p) => { const r = path.relative(process.cwd(), p); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p; };
 function listRules(format) {
   const rows = RULES.map((r) => ({ id: r.id, severity: r.severity, adapter: r.needs || (r.adapter ? `--adapter ${r.adapter}` : r.id.startsWith('brand/') ? 'brand' : ''), message: r.message, fix: r.fix }));
   if (format === 'json') return process.stdout.write(JSON.stringify(rows, null, 2) + '\n');
@@ -1480,18 +1819,20 @@ function listRules(format) {
 }
 
 function main() {
+  // A reader that stops early (| head -1) is no error: end quietly, with the exit code decided so far.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code === 'EPIPE') process.exit(); else throw e; });
   const args = parseArgs(process.argv.slice(2));
   if (args.listRules) return listRules(args.format);
   let fileCfg = {}, cfgDir = process.cwd();
   const cfgPath = args.config || (fs.existsSync('.slop-lint.json') ? '.slop-lint.json' : null);
   if (cfgPath) {
     try { fileCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); cfgDir = path.dirname(path.resolve(cfgPath)); }
-    catch (e) { usage(`cannot read config ${cfgPath}: ${e.message}`); }
+    catch (e) { fail(`cannot read config ${cfgPath}: ${e.message}`); }
   }
   const overrides = {};
   for (const [id, v] of Object.entries(fileCfg.rules || {})) {
     const s = typeof v === 'string' ? v : v && v.severity;
-    if (!['off', 'info', 'warn', 'error'].includes(s)) usage(`invalid severity for ${id} in config`);
+    if (!['off', 'info', 'warn', 'error'].includes(s)) fail(`invalid severity for ${id} in config`);
     overrides[id] = s;
   }
   const dataDir = findProjectData(process.cwd());
@@ -1515,17 +1856,17 @@ function main() {
   }
   let brand = null;
   if (brandPath) {
-    try { brand = loadBrand(brandPath); } catch (e) { usage(`cannot read brand profile ${brandPath}: ${e.message}`); }
+    try { brand = loadBrand(brandPath); } catch (e) { fail(e.code ? `cannot read brand profile ${shown(brandPath)}: ${e.message}` : `brand profile ${shown(brandPath)}: ${e.message}`); }
   }
   // Style position: the direction file wins over the brand profile, axis by axis.
   const directionPath = args.direction ?? (fileCfg.direction ? path.resolve(cfgDir, fileCfg.direction) : null);
   let directionStyle;
   if (directionPath) {
-    try { directionStyle = loadDirection(directionPath); } catch (e) { usage(`cannot read direction ${directionPath}: ${e.message}`); }
+    try { directionStyle = loadDirection(directionPath); } catch (e) { fail(`cannot read direction ${directionPath}: ${e.message}`); }
   }
   const brandStyle = parseStyle(brand?.style), dirStyle = parseStyle(directionStyle);
-  if (brandStyle.error) usage(`brand profile ${brandPath}: ${brandStyle.error}`);
-  if (dirStyle.error) usage(`direction ${directionPath}: ${dirStyle.error}`);
+  if (brandStyle.error) fail(`brand profile ${shown(brandPath)}: ${brandStyle.error}`);
+  if (dirStyle.error) fail(`direction ${directionPath}: ${dirStyle.error}`);
   const style = { ...brandStyle.style, ...dirStyle.style };
   if (directionPath && !Object.keys(style).length) process.stderr.write(`slop-lint: no style position in ${directionPath} or the brand profile; direction/* rules skipped\n`);
   const cfg = {
@@ -1535,17 +1876,21 @@ function main() {
     palette: brand ? brand._hex.map(hexToRgb).filter(Boolean) : [],
     ignore: (fileCfg.ignore || []).map(globToRe),
     mdCode: args.mdCode || !!fileCfg.markdownCode,
+    unreadable: [],
+    links: [],
   };
   const files = [];
   // A path that isn't there means something was not checked: exit 2, never a clean result.
   const missing = args.paths.filter((p) => !fs.existsSync(path.resolve(p)));
   for (const p of args.paths.length ? args.paths : ['.']) walk(path.resolve(p), files, cfg);
   // The brand profile lists banned words on purpose: never lint it as copy, only report that it parsed.
+  let profileNamed = false;
   if (brandPath) {
     const bp = path.resolve(brandPath);
     const before = files.length;
     for (let i = files.length - 1; i >= 0; i--) if (path.resolve(files[i].abs) === bp) files.splice(i, 1);
-    if (files.length < before && format === 'text') {
+    profileNamed = files.length < before;
+    if (profileNamed && format === 'text') {
       process.stdout.write(`brand profile ${path.relative(process.cwd(), bp)}: parsed, ${brand.banned_words.length} banned words, ${brand.banned_phrases.length} banned phrases, ${brand.claims_never.length} claims never, ${brand._hex.length} colors, ${brand.fonts.length} fonts. Not linted as copy.\n`);
     }
   }
@@ -1563,8 +1908,12 @@ function main() {
   }
   const min = SEV_RANK[failOn] || Infinity;
   process.exitCode = findings.some((x) => SEV_RANK[x.severity] >= min) ? 1 : 0;
-  if (missing.length) process.exitCode = 2;
-  else if (!files.length) process.stderr.write('slop-lint: no file to check (wrong folder, file type or ignore list?)\n');
+  if (cfg.links.length) {
+    const more = cfg.links.length - 10;
+    process.stderr.write(`slop-lint: ${cfg.links.length} symbolic link(s) not followed: ${cfg.links.slice(0, 10).join(', ')}${more > 0 ? `, and ${more} more` : ''} (name a link as a path to check what it points to)\n`);
+  }
+  if (missing.length || cfg.unreadable.length) process.exitCode = 2;
+  else if (!files.length && !profileNamed) process.stderr.write('slop-lint: no file to check (wrong folder, file type or ignore list?)\n');
 }
 
 main();

@@ -1,0 +1,3 @@
+{
+  "rules": { "file/minified-skipped": "off", "file/unknown-directive": "off" }
+}

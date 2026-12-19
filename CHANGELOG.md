@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.8.2 (2026-12-19)
+
+Fixes from a full review of the five scripts and the skill texts: results that were wrong without any sign of it, and runs that hung or crashed. Each fix has a test.
+
+All scripts
+
+- A report over 64 KiB was cut at the pipe buffer when stdout was a pipe (seen on macOS), so `--format json | …` could end in the middle: `seo-check`, `contrast`, `inventory`, `render-check`. A reader that closes early (`| head -1`) now ends every script quietly, with the exit code of the run.
+
+`slop-lint`
+
+- Directives are read from comments only. The name of a directive in prose, in a code fence or in a JSON string switched rules off before.
+- `slop-lint-disable-file a11y` disabled every rule: group names with a digit were not recognised. Text after `--` or `:` is the reason and no longer changes what is disabled. Ranges are kept per rule. Text that is no rule id is reported as `file/unknown-directive` and never means "all rules".
+- Brand profile: lists and maps over several lines and `>` / `|` texts are read. Everything after such a construct was dropped before, and the run said "parsed". A line, key or value that cannot be used now ends the run with exit 2 and names the file and the line: unknown values of `address`, `gendering` and `motion`, keys that are nearly right (`banned_word`), values under `hex` that are no color.
+- A banned phrase with ": " in it (`- Kurz gesagt: rundum sorglos`) was matched as the text "[object Object]".
+- Markdown, plain text, HTML and JSON are checked at any line length; a line over 2000 characters was skipped without a finding. Positions in HTML with long lines are those of the file. In CSS and scripts each skipped line gets a finding.
+- Mentions: two bold labels on a line, a gender star or an inch mark no longer hide the copy between them. Brand rules also apply inside quotes and emphasis.
+- Words split by entities, soft hyphens, no-break spaces or inline tags are found (`seam&shy;less`, `next <em>level</em>`).
+- `a11y/outline-none`: Tailwind `focus:outline-none` and `outline-0` are reported; the removal itself counted as the replacement before.
+- Folders that start with a dot and the output folders `_site`, `out` and `storybook-static` are skipped: a copy of the toolkit in `.agents/skills/` added 121 findings to a project. A path named on the command line is always checked.
+- Symbolic links are not followed (two links to their own folder never ended the walk) and are named on stderr. A file or folder that cannot be read ends the run with exit 2.
+- A finding of the engine itself (`file/minified-skipped`) set to `off` in the config was still reported.
+- HTML text with many `<` that no `>` follows took seconds (14 s for 240 KB); now linear.
+- An unusable config, profile or direction file prints one line instead of the option list. Checking the profile itself no longer adds "no file to check".
+
+`contrast`
+
+- Roles are matched with `_` as a space and without a plural `s` (`text_muted`, `headings`). A color whose role the script does not know is listed as `not checked` (`skipped` in JSON); it was left out silently and the run said "0 of 1 pair(s) fail".
+- `hex: 000000` and `hex: 001122` without quotes were dropped or read as another color.
+- The profile is read with the parser of `slop-lint`, and a test keeps the two copies the same. A color written over two lines was left out and the `contrast: aaa` after it ignored; now it is read, or the run ends with exit 2 and the line. `contrast:` with a value other than `aa` or `aaa` is an error and no longer means AA.
+
+`render-check`
+
+- An error or block page was measured as the site when the URL was not spelled as Chrome normalizes it (`http://host` without the slash), and after a redirect the status was never checked. The status of the final document counts now: 401, 403, 429 and 5xx are a `load` error and nothing is measured. The reports name the final URL (`finalUrl`).
+- New `--timeout <seconds>` (default 30) for the page load. A server that never answers hung the run forever; a dead browser ended it with exit 0 and no output. Exit 2 now means the run did not finish.
+- Chrome and its profile folder are removed on every way out, also after Ctrl+C and SIGTERM.
+- A width that was not measured reads `not measured`, a width that shares its findings with an earlier one `no further findings, N listed above also apply`. Both read `no findings` before.
+
+`inventory`
+
+- URLs are requested as they are linked. Every URL was rewritten to the more common trailing-slash form of the site first, which reported existing pages as 404 and left others out. `/x` and `/x/` become one row only when both answer and one names the other as its canonical.
+- A redirect that ends on the URL's own address dropped the page; a start URL that redirects ended the crawl after one row.
+- A link to a redirecting URL counts for that URL and for its target. `linked-redirect` is also reported when the sitemap lists the URL.
+
+`seo-check`
+
+- One `tel:` link with a malformed escape (`tel:100%`) ended the whole run.
+
+Skills and docs
+
+- `site-acss`: token names checked against the current Automatic.css catalog. `--text-letter-spacing` exists; the jump example is `--text-xxl-to-m`; `--border-color-dark` is the dark line for light surfaces; `bg--*` switches only the colors the dashboard defines for that relationship.
+- `site-brand`: the profile check names the right path and says what the answer must show.
+- `site-verify`: how to read a `load` error and exit 2. `site-accessibility`: a color listed as `not checked` has not passed.
+- `README.md`: the first rule asks the user to start `site-wizard`; the model cannot invoke it in Claude Code.
+
 ## 0.8.1 (2026-12-18)
 
 Shorter skills, after the writing guide in mattpocock/skills (`writing-for-agents`, MIT).

@@ -31,6 +31,16 @@ function run(args, cwd = here) {
     });
   });
 }
+// Reads the first chunk, then closes the pipe, as `| head -1` does.
+function runHead(args) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [cli, ...args], { cwd: here });
+    let stderr = '';
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.stdout.once('data', () => p.stdout.destroy());
+    p.on('close', (status) => resolve({ status, stderr }));
+  });
+}
 
 let failed = 0, passed = 0;
 function test(name, fn) {
@@ -47,6 +57,12 @@ const server = http.createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url, origin).pathname);
   requests.push({ method: req.method, path: pathname, ua: req.headers['user-agent'] });
   if (pathname === '/moved/') { res.writeHead(301, { location: '/clean/' }); res.end(); return; }
+  const bulk = pathname.match(/^\/bulk\/(\d+)\/$/);
+  if (bulk) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Leistung ${bulk[1]}</title></head><body><main><h1>Leistung ${bulk[1]}</h1><p>Beschreibung der Leistung ${bulk[1]}.</p><img src="/media/bild-${bulk[1]}.jpg"></main></body></html>`);
+    return;
+  }
   let file = path.join(root, pathname);
   if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
@@ -188,6 +204,22 @@ test('text format: grouped by page and check, summary', () => {
 });
 const clean = await run([`${S}/clean/`, '--brand', brandFile, '--format', 'md', ...fast]);
 test('clean page alone: exit 0, markdown', () => assert(clean.status === 0 && clean.stdout.startsWith('# SEO check'), `status ${clean.status}\n${clean.stdout}`));
+
+// ---------------- robustness ----------------
+const tel = await run([`${S}/tel-malformed/`, '--no-brand', '--format', 'json', ...fast]);
+test('malformed escape in a tel: link: the run completes', () => assert(tel.json?.pages.length === 1 && !/URIError/.test(tel.stderr), `status ${tel.status}\n${tel.stderr}`));
+const bulkArgs = [...Array.from({ length: 150 }, (_, i) => `${S}/bulk/${i + 1}/`), '--no-brand', '--format', 'json', ...fast];
+const bulk = await run(bulkArgs);
+test('a report larger than the pipe buffer arrives whole', () => {
+  assert(bulk.json?.pages.length === 150, `JSON cut or broken at ${bulk.stdout.length} bytes, status ${bulk.status}`);
+  assert(bulk.stdout.length > 200000, `only ${bulk.stdout.length} bytes: the test needs more than the pipe buffer`);
+  assert(bulk.status === 1 && /150 page\(s\)/.test(bulk.stderr), `status ${bulk.status}, ${bulk.stderr}`);
+});
+const head = await runHead(bulkArgs);
+test('a reader that closes the pipe early: same exit code, no stack trace', () => {
+  assert(head.status === bulk.status, `status ${head.status}, full run ${bulk.status}`);
+  assert(!/EPIPE|\n\s+at /.test(head.stderr) && /150 page\(s\)/.test(head.stderr), head.stderr);
+});
 
 // ---------------- data folder, brand auto-detect, inventory input ----------------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'seo-check-'));

@@ -24,7 +24,7 @@ node <skills>/site-audit/scripts/slop-lint.mjs src --adapter acss --lang de # pl
 node <skills>/site-audit/scripts/slop-lint.mjs src --format json            # machine-readable, for agents
 ```
 
-Paths can be files or folders. Folders are walked recursively; `node_modules`, `.git`, `dist`, `build`, `vendor` (and a few cache folders) are skipped. Checked file types: `.html .htm .css .scss .js .jsx .ts .tsx .vue .svelte .php .md .mdx .json .txt`. With no path, the current folder is checked.
+Paths can be files or folders. Folders are walked recursively. Skipped on the way: `node_modules`, `dist`, `build`, `vendor`, `coverage`, `website-builder`, the output folders `_site`, `out` and `storybook-static`, and every folder whose name starts with a dot (`.git`, `.next`, `.agents`, `.claude`). Symbolic links, to folders and to files, are not followed; a link to a folder or file that would have been checked is named in a note on stderr, and naming it as a path checks what it points to. A path given on the command line is always checked, whatever it is called. Checked file types: `.html .htm .css .scss .js .jsx .ts .tsx .vue .svelte .php .md .mdx .json .txt`. With no path, the current folder is checked.
 
 | Option | Values | Default | Effect |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ slop-lint: 1 error(s), 0 warning(s), 0 info in 1 of 14 file(s)
 
 `--format json` prints `{ tool, version, filesScanned, summary: { error, warn, info, files }, options, findings: [{ file, line, column, severity, rule, message, fix }] }`.
 
-Exit codes: `0` nothing at or above `--fail-on`, `1` findings at or above it, `2` usage error (bad option, unreadable config or brand file).
+Exit codes: `0` nothing at or above `--fail-on`, `1` findings at or above it, `2` usage or operational error: a bad option, a config or brand file that cannot be read, a brand profile with a line, key or value the linter cannot use, a path that does not exist, a file or folder that cannot be read. In the last two cases a message goes to stderr and everything else is still checked and reported.
 
 ## Severities
 
@@ -60,7 +60,13 @@ Exit codes: `0` nothing at or above `--fail-on`, `1` findings at or above it, `2
 
 ## Silencing findings
 
-Inline directives work in any comment style (`<!-- -->`, `/* */`, `//`, `{/* */}`):
+Inline directives are read from comments only, in the comment forms of the file type:
+
+- `<!-- -->` in HTML, Vue, Svelte, PHP, Markdown and plain text
+- `/* */` and `//` in CSS, SCSS, JS, TS, JSON and plain text files and inside `<style>` and `<script>` blocks; `{/* */}` in JSX and MDX is the same form
+- `/* */`, `//` and `#` inside PHP blocks
+
+Anywhere else the name of a directive is text: in prose, in a JSON string, and in Markdown inside a code fence or inline code (also with `--md-code`).
 
 ```css
 /* slop-lint-disable-next-line css/transition-all */
@@ -73,7 +79,19 @@ Inline directives work in any comment style (`<!-- -->`, `/* */`, `//`, `{/* */}
 /* slop-lint-enable */
 ```
 
-`slop-lint-disable-file` silences the whole file. Rule lists take exact ids, group wildcards (`copy/*`), bare group names (`copy`) or nothing (all rules). Write the reason next to the directive.
+`slop-lint-disable-file` silences the whole file. Rule lists take exact ids, group wildcards (`copy/*`), bare group names (`copy`, `a11y`) or nothing (all rules). The list ends at the first `--` or `:`; write the reason after it:
+
+```html
+<!-- slop-lint-disable-file copy/exclamation: the exclamation mark is part of the product name -->
+```
+
+```css
+/* slop-lint-disable-next-line -- third-party widget, all rules off for this one line */
+```
+
+`slop-lint-disable` and `slop-lint-enable` work per rule: a second `disable` does not end the first, `enable` with ids switches only those rules back on, `enable` without ids ends every open range.
+
+Text in a rule list that is no rule id or group is reported as `file/unknown-directive` (warn) at the line of the directive: a misspelled id (`copy/hype-wrod`), or a reason that comes first without `--` before it (`slop-lint-disable-next-line vendor snippet`). Such a directive disables only the ids it does name; when it names none, it disables nothing, never all rules. Plain words after the last id are read as the reason.
 
 ## Config file: `.slop-lint.json`
 
@@ -93,14 +111,24 @@ Looked up in the current folder, or passed with `--config`. All keys are optiona
 }
 ```
 
-- `rules`: per-rule severity override: `off`, `info`, `warn`, `error`.
+- `rules`: per-rule severity override: `off`, `info`, `warn`, `error`. The findings of the engine itself (`file/minified-skipped`, `file/unknown-directive`, `file/read-error`) take the same overrides.
 - `ignore`: globs relative to the current folder (`*`, `**`, `?`).
 - `brand`, `direction`: resolved relative to the config file.
 - `thresholds`: `pxDistinct` (distinct px values before `css/px-sprawl`), `important` (`!important` count before `css/important-overuse`), `rounded` (`rounded-2xl/3xl` uses before `tailwind/rounded-overuse`), `glowBlurPx` (minimum blur for `design/glow-shadow`), `scaleMax` (largest accepted hover scale), `scrollReveal` (elements animated in on scroll before `design/scroll-reveal`), `trackingEm` (letter-spacing that counts as wide for uppercase).
 
 ## Brand profile front matter
 
-`--brand` reads the YAML front matter (between the first two `---` lines) of a brand profile such as `the brand profile template (`site-brand` skill, `template.md`)`. The parser understands a small YAML subset: `key: value`, nested maps by indentation, `- item` lists, inline `[a, b]` lists and inline `{ key: value }` maps, quoted strings and `#` comments (an unquoted `#1E4D3A` is read as a value, not a comment). Empty values switch the matching rule off.
+`--brand` reads the YAML front matter (between the first two `---` lines) of a brand profile such as `the brand profile template (`site-brand` skill, `template.md`)`. The parser understands a small YAML subset: `key: value`, nested maps by indentation, `- item` lists, `[a, b]` lists and `{ key: value }` maps on one line or over several, `>` and `|` block scalars, quoted strings and `#` comments. A `#` after a blank starts a comment unless it stands inside quotes; a value that itself is `#` plus hex digits (an unquoted `hex: #1E4D3A`) stays a value. Empty values switch the matching rule off.
+
+Nothing in the front matter is dropped silently. The run ends with exit 2 and a message that names the file and the line, key or value when
+
+- a line cannot be placed: a plain value that goes on in the next line, an indent that fits no key, a bracket or quote that is not closed, a key given twice, a list that starts in the line of a list item (`- - a`);
+- `address`, `gendering` or `motion` holds a value no rule understands (`address: formal`); the message lists the allowed values;
+- a key is not read but is nearly one that is (`Address`, `banned_word`, `claims-never`); the message says which key was meant;
+- a value under `hex` is no hex color, `fonts` holds something that is no family name, or a word list is no list of texts;
+- the profile holds no key at all.
+
+Other keys the linter does not read are ignored: the template has many of them.
 
 | Key | Type | Used by |
 | --- | --- | --- |
@@ -108,13 +136,13 @@ Looked up in the current folder, or passed with `--config`. All keys are optiona
 | `address`, `address_overrides` (list of `{ path: glob, address }`, applied per file path), `register` | `Sie` \| `du` \| `you` | `Sie` → `brand/address-du`; `du` → `brand/address-sie` (both only for German text) |
 | `gendering` | `none` \| `colon` \| `star` \| `pair` \| `neutral` | `none` → `brand/gendering` flags `:innen`, `*innen`, `_innen`, `/innen`, `Innen` |
 | `motion` | `none` \| `subtle` \| `expressive` | `none` → `brand/motion-none` flags `@keyframes`, `animation`, `animate-*` |
-| `colors` | list of `{ name, hex, role }` | every hex found anywhere under `colors` forms the palette for `brand/off-palette-color`; near-neutral colors are always allowed; a purple palette color also switches off `design/ai-gradient` |
-| `fonts` | list of family names (strings, or maps with `family`/`name`) | `brand/off-brand-font`; text after `(` or `,` is ignored, so `Inter (UI)` means `Inter`; generic families and `var(...)` are always allowed |
+| `colors` | list of `{ name, hex, role }` | every hex found anywhere under `colors` forms the palette for `brand/off-palette-color` (3, 4, 6 or 8 hex digits; under a `hex` key the `#` may be left out); near-neutral colors are always allowed; a purple palette color also switches off `design/ai-gradient` |
+| `fonts` | list of family names (strings, or maps with `family`/`name`), or a map of roles (`heading: …`, `body: …`) | `brand/off-brand-font`; text after `(` or `,` is ignored, so `Inter (UI)` means `Inter`; generic families and `var(...)` are always allowed |
 | `banned_words` | list of strings | `brand/banned-word` (whole words, case-insensitive) |
 | `banned_phrases` | list of strings | `brand/banned-phrase` (any whitespace between words) |
 | `claims_never` | list of strings | `brand/claim-never` |
 
-`address` and `gendering` may also sit under `voice:`; `motion` may be a map with `stance:`.
+`address` and `gendering` may also sit under `voice:`; `motion` may be a map with `stance:`. A list item that YAML reads as a map with one pair (`- Kurz gesagt: rundum sorglos`) counts as the text it is written as.
 
 ```yaml
 ---
@@ -162,16 +190,17 @@ The linter builds three views of each file and runs each rule only on the view i
 
 - **CSS view**: `.css/.scss/.less` files, `<style>` blocks, `style="…"` attributes, CSS-in-JS template literals (`styled.x\`…\``, `css\`…\``). Comments are removed first.
 - **Class view**: `class`, `className`, `:class` attribute values and `@apply` lines. Tailwind-style tells are matched here.
-- **Text view**: only human-readable text: HTML/JSX/Vue/Svelte text nodes (not `script`, `style`, `pre`, `code`), the attributes `alt`, `title`, `aria-label`, `placeholder`, meta descriptions, Markdown prose (without front matter, code fences, inline code, URLs and link targets), and JSON string values whose key ends in `title`, `heading`, `label`, `text`, `button`, `cta`, `description`, `caption` and similar. Each text piece knows its context (heading, button, link, label), so "emoji in a button" is a real check.
+- **Text view**: only human-readable text: HTML/JSX/Vue/Svelte text nodes (not `script`, `style`, `pre`, `code`), the attributes `alt`, `title`, `aria-label`, `placeholder`, meta descriptions, Markdown prose (without front matter, code fences, inline code, URLs and link targets), and JSON string values whose key ends in `title`, `heading`, `label`, `text`, `button`, `cta`, `description`, `caption` and similar. Each text piece knows its context (heading, button, link, label), so "emoji in a button" is a real check. The text is matched the way a reader sees it: soft hyphens are dropped and a no-break space counts as a space; in HTML, Vue, Svelte, PHP and Markdown, HTML entities (`&uuml;`, `&#8209;`) are decoded. In HTML, Vue, Svelte, PHP and JSX, word lists and the brand's banned words, phrases and claims are also matched on text that runs across inline tags (`next <em>level</em>`, `world-<wbr>class`, `rundum<br>sorglos`). Markdown text is not joined this way: a tag or an emphasis mark inside a word or term can still hide it. Positions still point at the source.
 
-Files with a line longer than 2000 characters, or named `*.min.*`, are skipped with an info finding.
+Markdown, plain text, HTML, Vue, Svelte, PHP and JSON files are checked at any line length. In CSS and script files a line longer than 2000 characters counts as minified or generated code: the line is skipped and reported as `file/minified-skipped` (info) with its line number and length. When more than a fifth of the lines are that long, or the file is named `*.min.*`, the whole file is skipped with one such finding. Positions are always line and column of the file on disk.
 
 Copy rules switch their word lists with the language: German files get the German hype words and stock phrases, English files the English ones.
 
-In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet.
+In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet. A mark opens or closes such a span only with a non-space character on its inner side and no letter or digit on its outer side, and `**…**` is read before `*…*`: two bold labels on one line, a gender star or an inch mark (`24"`) do not turn the text between them into a mention. `brand/*` rules have no such exemption.
 
 ## Rules
 
+<!-- slop-lint-disable copy/sparkle-emoji: the table quotes the emoji that the rule flags -->
 <!-- RULES:START -->
 | Rule | Severity | Needs | Flags | Fix |
 | --- | --- | --- | --- | --- |
@@ -238,6 +267,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `tailwind/arbitrary-value` | warn | --adapter tailwind | Arbitrary px value in a utility (e.g. p-[13px]). | Use the theme scale; extend the theme if the value is a real, repeated need. |
 | `tailwind/uppercase-tracking` | warn | --adapter tailwind | uppercase combined with tracking-wide*. | Use sentence case; if uppercase is required, drop the wide tracking. |
 <!-- RULES:END -->
+<!-- slop-lint-enable copy/sparkle-emoji -->
 
 Regenerate this table with `node <skills>/site-audit/scripts/slop-lint.mjs --list-rules --format md`.
 
@@ -257,7 +287,7 @@ Rules live in the `RULES` array at the top of `slop-lint.mjs`. A rule is a plain
   ] }
 ```
 
-Scopes: `text` (per text piece, with `ctx` / `notCtx` filters), `class` (per class attribute value), `decl` (per CSS declaration: `prop`, `value`, `index`, `valueIndex`), `block` (per CSS rule: `chain` selector, `decls`), `css` (whole CSS view), `raw` (raw markup/script source), `markup` (facts collected while parsing, such as images without `alt`), `file` (per-file aggregates). A detector either has `re` (a RegExp or `env => RegExp`) with an optional `unless(match, text, index)`, or a `check` that returns an index, a list of indexes, or `{ index, message }` objects. Group ids by prefix: `design/`, `css/`, `copy/`, `brand/`, `a11y/`, and one prefix per adapter.
+Scopes: `text` (per text piece, with `ctx` / `notCtx` filters; `joined: true` also runs the detector on text that continues across inline tags), `class` (per class attribute value), `decl` (per CSS declaration: `prop`, `value`, `index`, `valueIndex`), `block` (per CSS rule: `chain` selector, `decls`), `css` (whole CSS view), `raw` (raw markup/script source), `markup` (facts collected while parsing, such as images without `alt`), `file` (per-file aggregates). A detector either has `re` (a RegExp or `env => RegExp`) with an optional `unless(match, text, index)`, or a `check` that returns an index, a list of indexes, or `{ index, message }` objects. Group ids by prefix: `design/`, `css/`, `copy/`, `brand/`, `a11y/`, and one prefix per adapter.
 
 Every new rule needs a fixture that triggers it in `test/fixtures/tells/` and must stay silent on `test/fixtures/clean/`.
 
@@ -267,7 +297,7 @@ Every new rule needs a fixture that triggers it in `test/fixtures/tells/` and mu
 node scripts/test/run.mjs
 ```
 
-The runner calls the CLI with `--format json` on the fixtures and checks expected rule ids, counts, exit codes, config handling and inline directives. Clean fixtures must produce zero findings.
+The runner calls the CLI with `--format json` on the fixtures and checks expected rule ids, counts, exit codes, config handling and inline directives. Clean fixtures must produce zero findings. Trees that cannot be kept as fixtures (folders that start with a dot, symbolic links, a file and a folder without read permission, a file large enough to fill a pipe) are built in a temp folder and removed afterwards; where links or permission bits are not available, those cases are skipped and counted as skipped.
 
 ## Known limitations
 

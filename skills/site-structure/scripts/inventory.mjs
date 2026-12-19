@@ -378,17 +378,22 @@ const UNSAFE_QUERY = /^(add-to-cart|add_to_wishlist|remove_item|action|logout|re
 const ASSET = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|pdf|zip|gz|tgz|rar|7z|mp4|m4v|webm|mov|avi|mp3|wav|ogg|m4a|css|js|mjs|json|xml|rss|atom|txt|csv|docx?|xlsx?|pptx?|odt|ods|woff2?|ttf|eot|otf|exe|dmg|apk)$/i;
 const hasExtension = (p) => /\.[a-z0-9]{1,5}$/i.test(p.split('/').pop() || '');
 
-function normalise(raw, base, slash) {
+// A URL is kept as it is linked or listed, minus fragment, tracking parameters and an empty query. The trailing slash
+// is never added or removed: /docs and /docs/ are two URLs, and each is requested the way the site names it.
+function normalise(raw, base) {
   let u;
   try { u = new URL(raw, base); } catch { return null; }
   if (!/^https?:$/.test(u.protocol)) return null;
   u.hash = '';
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
   if (![...u.searchParams.keys()].length) u.search = '';
-  if (slash && u.pathname !== '/' && !hasExtension(u.pathname)) {
-    if (slash === 'slash' && !u.pathname.endsWith('/')) u.pathname += '/';
-    else if (slash === 'noslash' && u.pathname.endsWith('/')) u.pathname = u.pathname.replace(/\/+$/, '') || '/';
-  }
+  return u.href;
+}
+// The same URL with the trailing slash of its path added or removed; null for the root.
+function slashTwin(url) {
+  const u = new URL(url);
+  if (u.pathname === '/') return null;
+  u.pathname = u.pathname.endsWith('/') ? u.pathname.slice(0, -1) : `${u.pathname}/`;
   return u.href;
 }
 function slashConvention(urls) {
@@ -460,10 +465,10 @@ async function crawl(args) {
   }
   const sitemapOutOfScope = [...sitemapRaw.keys()].filter((u) => !inScope(u));
 
-  // Trailing-slash convention from sitemap and the start page's own links
+  // Trailing-slash convention from sitemap and the start page's own links: reported only, never applied to a URL
   const startHtml = /html/i.test(startRes.headers.get('content-type') || '') ? parseHtml(decodeBody(startRes.body, startRes.headers.get('content-type')), startRes.finalUrl) : null;
   const slash = slashConvention([...sitemapRaw.keys(), ...(startHtml?.links ?? [])].filter(inScope));
-  const norm = (u, base) => normalise(u, base, slash);
+  const norm = (u, base) => normalise(u, base);
 
   const sitemap = new Map();
   for (const [u, lastmod] of sitemapRaw) { if (!inScope(u)) continue; const k = norm(u); if (k && !sitemap.has(k)) sitemap.set(k, lastmod); }
@@ -524,7 +529,9 @@ async function crawl(args) {
           fill(r2, { ...res, chain: [] });
         }
       }
-      return;
+      // A redirect that ends on this row's own key (one that only adds a tracking parameter, say) has no other row
+      // to carry the page: the chain stays recorded here and the body is read below like any other page.
+      if (fk !== row.url) return;
     }
     if (res.status !== 200 || !/html/i.test(row.contentType || '')) return;
     const p = parseHtml(decodeBody(res.body, row.contentType), res.finalUrl);
@@ -581,6 +588,26 @@ async function crawl(args) {
   };
   await Promise.all(Array.from({ length: args.concurrency }, worker));
 
+  // /x and /x/ become one row when both answered 200 and one names the other as its canonical: the canonical one
+  // stays and takes over the links. Decided only here, with both answers known; it never changes what is requested.
+  const live = (r) => r && r.status === 200 && !redirectMap.has(r.url) && !r.canonicalisedTo && /html/i.test(r.contentType || '');
+  const folded = new Map();
+  for (const row of [...rows.values()]) {
+    const twin = slashTwin(row.url);
+    const keep = rows.get(twin);
+    if (!live(row) || !live(keep) || !row.canonical || norm(row.canonical) !== twin || (keep.canonical && !keep.canonicalSelf)) continue;
+    rows.delete(row.url);
+    folded.set(row.url, twin);
+    aliasMap.set(row.url, twin);
+    keep.outlinks = keep.outlinks.concat(row.outlinks);
+  }
+  if (folded.size) {
+    for (const r of rows.values()) {
+      r.outlinks = [...new Set(r.outlinks.map((k) => folded.get(k) ?? k))];
+      if (folded.has(r.canonicalisedTo)) r.canonicalisedTo = folded.get(r.canonicalisedTo);
+    }
+  }
+
   return {
     site, startKey, slash, robotsInfo, sitemapLog, sitemap, sitemapOutOfScope, rows, queue, blocked, skippedUnsafe, redirectMap, aliasMap, delay,
     notFetched: queue.filter((k) => !rows.has(k)),
@@ -606,9 +633,12 @@ function analyse(c) {
     for (const t of r.outlinks) {
       edges.push([r.url, t]);
       const rt = resolve(t);
-      if (rt === r.url) continue;
-      if (!inbound.has(rt)) inbound.set(rt, new Set());
-      inbound.get(rt).add(r.url);
+      // A link to a redirecting URL counts for that URL and for the page it ends on.
+      for (const k of c.redirectMap.has(t) ? [t, rt] : [rt]) {
+        if (k === r.url) continue;
+        if (!inbound.has(k)) inbound.set(k, new Set());
+        inbound.get(k).add(r.url);
+      }
     }
   }
   for (const r of rows) r.inboundInternal = inbound.get(r.url)?.size ?? 0;
@@ -632,7 +662,8 @@ function analyse(c) {
 
   const findings = [];
   const add = (severity, check, message, urls = []) => findings.push({ severity, check, message, urls });
-  const isPage = (r) => r.status === 200 && !r.redirectHops && /html/i.test(r.contentType || '') && !r.canonicalisedTo;
+  // A row that redirects to another URL is not a page; one whose redirect ends on its own key is (see fill).
+  const isPage = (r) => r.status === 200 && !c.redirectMap.has(r.url) && /html/i.test(r.contentType || '') && !r.canonicalisedTo;
   const pages = rows.filter(isPage);
   const indexable = pages.filter((r) => !r.noindex);
 
@@ -649,7 +680,8 @@ function analyse(c) {
   if (chains.length) add('warn', 'redirect-chain', 'redirect chain with more than one hop', chains.map((r) => `${r.url} → ${[...r.redirectChain.slice(1).map((h) => h.url), r.finalUrl].join(' → ')} (${r.redirectHops} hops)`));
   const smRedirects = rows.filter((r) => r.inSitemap && r.redirectHops === 1);
   if (smRedirects.length) add('info', 'sitemap-redirect', 'sitemap lists a URL that redirects; list the target instead', smRedirects.map((r) => `${r.url} → ${r.finalUrl}`));
-  const linkedRedirects = rows.filter((r) => r.redirectHops && r.inboundInternal && !r.inSitemap);
+  // Also when the sitemap lists the URL: the sitemap entry and the links are two separate fixes.
+  const linkedRedirects = rows.filter((r) => c.redirectMap.has(r.url) && r.inboundInternal);
   if (linkedRedirects.length) add('info', 'linked-redirect', 'internal links point to a redirecting URL', linkedRedirects.map((r) => `${r.url} → ${r.finalUrl} (${r.inboundInternal} linking page(s))`));
 
   // Duplicates
@@ -808,7 +840,7 @@ function toMarkdown(c, a, meta) {
   L.push('## Sources', '');
   L.push(`- robots.txt: ${c.robotsInfo.found ? `found, ${c.robotsInfo.rules.length} rule(s) apply, ${c.robotsInfo.sitemaps.length} Sitemap line(s)` : `not found (${c.robotsInfo.error || `HTTP ${c.robotsInfo.status}`})`}${c.robotsInfo.crawlDelay !== null ? `, crawl-delay ${c.robotsInfo.crawlDelay} s` : ''}`);
   for (const sm of c.sitemapLog) L.push(`- sitemap ${sm.url}: ${sm.status === 200 && !sm.error ? `${sm.type}, ${sm.urls} entries` : sm.error || `HTTP ${sm.status}`}`);
-  L.push(`- trailing slash convention: ${c.slash ?? 'mixed or unknown, URLs kept as found'}`);
+  L.push(`- trailing slash convention: ${c.slash ?? 'mixed or unknown'} (reported only, URLs are requested as linked)`);
   L.push(`- scope: ${meta.sameHost ? `exactly ${c.site.hostname}` : `${c.site.hostname.replace(/^www\./, '')} with and without www`}; delay ${c.delay} ms, concurrency ${meta.concurrency}`);
   L.push('');
   return L.join('\n');
@@ -857,8 +889,14 @@ if (outDir) {
   fs.writeFileSync(path.join(outDir, 'inventory.json'), `${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, 'report.md'), md);
 }
-if (args.format === 'json') process.stdout.write(`${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
-else if (args.format === 'csv') process.stdout.write(csv);
-else process.stdout.write(md);
-process.stderr.write(`inventory: ${rows.length} URL(s), ${json.summary.error} error(s), ${json.summary.warn} warning(s), ${json.summary.info} info${outDir ? `; wrote ${outDir}` : ''}\n`);
-process.exit(0);
+const report = args.format === 'json' ? `${JSON.stringify({ ...json, outDir }, null, 2)}\n` : args.format === 'csv' ? csv : md;
+// A write to a pipe completes later, so the process ends only once the whole report has left it: exiting right
+// after write() cut everything past the pipe buffer. A reader that closes the pipe early (| head) is not an error.
+const end = (err) => {
+  const lost = err && err.code !== 'EPIPE';
+  const note = lost ? `inventory: the report could not be written to stdout (${err.message})` : `inventory: ${rows.length} URL(s), ${json.summary.error} error(s), ${json.summary.warn} warning(s), ${json.summary.info} info${outDir ? `; wrote ${outDir}` : ''}`;
+  process.stderr.write(`${note}\n`, () => process.exit(lost ? 1 : 0));
+};
+process.stdout.on('error', () => {}); // reported by end
+process.stderr.on('error', () => {}); // nowhere left to report it; the write callback still ends the run
+try { process.stdout.write(report, end); } catch (err) { end(err); } // Node 18 throws here when stdout is a file that cannot be written

@@ -16,7 +16,7 @@ Brand values (colors, fonts, scale ratios, radius, voice) come from the project'
 - **Never invent a token name.** Every `var(--…)` must resolve to a variable that ACSS actually emits. Before using a name you are not certain of, check the project's ACSS export, the compiled `automatic.css` in `wp-content/uploads/automatic-css/`, or the dashboard. If you cannot check, use a raw value with a short comment, not a guessed variable.
   - Fix: grep the compiled stylesheet for the exact name; if it is missing, write the literal value.
 - **Names are fixed per ACSS version; values are per site.** Do not read a value from one site and assume it on another. You do not need to verify values to use a token; you do need to verify names.
-- **Known non-existent names that agents produce from memory:** `--text-muted` (the real names are `--text-dark-muted` / `--text-light-muted`), `--text-letter-spacing`, `--container-width` / `--container-*` (use `--content-width`), `--radius-sm` / `--radius-lg` / `--radius-pill`, `--font-mono`, and any Tailwind-style ladder (`--red-500`, `--gray-100`, `--sp-16`, `--fs-h2`, `--fw-*`, `--lh-*`, `--tracking-*`, `--surface`, `--hairline`).
+- **Known non-existent names that agents produce from memory:** `--text-muted` (the real names are `--text-dark-muted` / `--text-light-muted`), `--container-width` / `--container-*` (use `--content-width`), `--radius-sm` / `--radius-lg` / `--radius-pill`, `--font-mono`, and any Tailwind-style ladder (`--red-500`, `--gray-100`, `--sp-16`, `--fs-h2`, `--fw-*`, `--lh-*`, `--tracking-*`, `--surface`, `--hairline`).
   - Fix: map to the ACSS role (`--bg-*`, `--text-*`, `--border-color-*`, `--space-*`, `--h*`, `--radius`) or use a raw value.
 - **Do not redefine ACSS tokens in component CSS.** No `:root { --primary: … }` in a stylesheet, no locally scoped `--primary` overrides. Brand values live in the dashboard.
 - **Do not ship ACSS's `:root` or reset yourself.** ACSS and the builder already provide both.
@@ -41,15 +41,15 @@ Brand values (colors, fonts, scale ratios, radius, voice) come from the project'
 
 ## Color
 
-- **Contextual surfaces use the `bg--*` utility class, never `background: var(--bg-*)` in your own class.** The utility (`bg--ultra-light`, `bg--light`, `bg--dark`, `bg--ultra-dark`) also flips heading, text, link and button colors inside it through Automatic Color Relationships. The variable alone paints the background and flips nothing.
-  - Fix: put `bg--dark` on the section, delete the `background` line and every manual `color` rule for headings and body text inside it.
+- **Contextual surfaces use the `bg--*` utility class, never `background: var(--bg-*)` in your own class.** The utility (`bg--ultra-light`, `bg--light`, `bg--dark`, `bg--ultra-dark`) also switches the colors inside it through Automatic Color Relationships, one per relationship the dashboard defines for that background: text, heading, link, link hover, button style, focus color, icon scheme. A relationship left empty there is not switched; link and focus colors often are. The variable alone paints the background and switches nothing.
+  - Fix: put `bg--dark` on the section, delete the `background` line and every manual `color` rule for headings and body text inside it. If a link or focus ring keeps the wrong color afterwards, the relationship is empty: fill it in the dashboard (`site-styleguide`), not with an override in the section class.
 - **Prefer contextual color tokens over palette tokens** for text and surfaces: `--text-dark`, `--text-dark-muted`, `--text-light`, `--text-light-muted`, `--bg-light`, `--bg-dark` and their ultra variants. Use `--white` / `--black` when you mean pure white or black.
 - **Start with one brand family.** Try to build the whole design from `--primary` and its shades (`-ultra-light`, `-light`, `-semi-light`, `-semi-dark`, `-dark`, `-ultra-dark`, `-hover`) plus the neutral family. A lighter or darker take on the brand hue is a shade, not a second family.
   - Fix: before enabling `--secondary` or `--accent`, show which role the primary shades cannot fill.
 - **Shade usage on light surfaces:** text and meaningful graphics at `-semi-dark` or darker; light shades are washes and decoration only. The vivid base belongs on dark surfaces or large fills.
 - **No grey from the palette of a brand color.** Greys come from `--neutral-*`. Retune the neutral shades to the brand in the dashboard so `bg--light` / `bg--dark` render the intended surfaces.
 - **Transparency via `color-mix()`**, e.g. `color-mix(in srgb, var(--text-light) 12%, transparent)`, not invented `--*-trans-*` names unless the export shows them.
-- **Borders:** `var(--border)` for a default border, or the granular `--border-size`, `--border-style`, `--border-color-light` (on light surfaces) / `--border-color-dark` (on dark surfaces).
+- **Borders:** `var(--border)` for a default border, or the granular `--border-size`, `--border-style` and a color. The color name says what the line looks like, not where it goes: `--border-color-dark` is the dark line for light surfaces (the one inside `--border`), `--border-color-light` the light line for dark surfaces; `--border-dark` and `--border-light` are the matching shorthands. Values are per site: check the computed color before relying on it.
 - **Status colors** (`--success`, `--warning`, `--danger`, `--info`) only for status meaning, and only if enabled in the dashboard.
 
 ## Icons
@@ -68,8 +68,8 @@ ACSS has no copy features. Apply `site-copy` and the brand profile's voice. One 
 
 - **Do not set `font-size`, `font-family`, `font-weight`, `line-height` or `letter-spacing` on headings or body text unless deliberately deviating.** ACSS sets them globally from the dashboard.
 - **Sizes come from the scale:** `--h1`…`--h6`, `--text-xs`…`--text-xxl`. A heading that should look smaller than its level uses the smaller token (`h2.card__title { font-size: var(--h4) }`). Derived sizes use `calc()` on a token, not a raw `rem`.
-- **Jump sizing (`--h1-to-h4`, `--text-xxl-to-text-m`) sparingly**, only when the default fluid range is visibly wrong.
-- **Custom typography that should stay tied to globals** uses the `--heading-*` / `--text-*` property tokens (for example `--heading-font-weight`, `--text-line-height`) where the export shows them.
+- **Jump sizing (`--h1-to-h4`, `--text-xxl-to-m`) sparingly**, only when the default fluid range is visibly wrong.
+- **Custom typography that should stay tied to globals** uses the `--heading-*` / `--text-*` property tokens (for example `--heading-font-weight`, `--text-line-height`, `--text-letter-spacing`) where the export shows them.
 - **Scales are set as base size plus ratio (mobile and desktop) in the dashboard.** Never hand-author a step ladder in CSS.
 - **Fonts:** prefer variable fonts with a `font-weight: <min> <max>` range in exactly one `@font-face` source. ACSS holds the family variables (`--heading-font-family`, `--text-font-family`). Check for duplicate face registrations from WordPress's Font Library, `theme.json` or the builder; duplicates rot into 404s.
 
@@ -113,7 +113,7 @@ ACSS has no copy features. Apply `site-copy` and the brand profile's voice. One 
 
 Patterns `slop-lint` (in the `site-audit` skill) could flag in ACSS projects:
 
-- `var(--text-muted)`, `var(--text-letter-spacing)`, `var(--container-…)`, `var(--radius-sm|lg|pill)`, `var(--font-mono)`
+- `var(--text-muted)`, `var(--container-…)`, `var(--radius-sm|lg|pill)`, `var(--font-mono)`
 - Tailwind-style ladder names: `var(--[a-z]+-(50|100|200|…|900))`, `--sp-\d+`, `--fs-`, `--fw-`, `--lh-`, `--tracking-`, `--surface`, `--hairline`
 - Any `var(--…)` not present in a supplied `automatic.css` (optional: pass the file path)
 - `background(-color)?:\s*var\(--bg-(ultra-)?(light|dark)\)` inside a class (should be the `bg--*` utility)

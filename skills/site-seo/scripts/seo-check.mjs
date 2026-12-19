@@ -297,7 +297,8 @@ function parsePage(html, pageUrl) {
   p.visible = textOf(body);
   // Contact text: footer and address elements, plus tel: links anywhere
   p.contact = [...elements(body, 'footer'), ...elements(body, 'address')].map((e) => textOf(e.inner)).join(' \n ');
-  p.telLinks = p.links.filter((l) => /^tel:/i.test(l.href)).map((l) => decodeURIComponent(l.href.slice(4)));
+  // A malformed escape (tel:100%) must not end the run: keep the raw text then.
+  p.telLinks = p.links.filter((l) => /^tel:/i.test(l.href)).map((l) => { const raw = l.href.slice(4); try { return decodeURIComponent(raw); } catch { return raw; } });
   return p;
 }
 
@@ -847,11 +848,12 @@ async function main() {
     fs.writeFileSync(path.join(outDir, 'report.md'), md);
     fs.writeFileSync(path.join(outDir, 'seo-check.json'), `${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
   }
-  if (args.format === 'json') process.stdout.write(`${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
-  else if (args.format === 'md') process.stdout.write(md);
-  else process.stdout.write(report(json, false));
-  process.stderr.write(`seo-check: ${summary.pages} page(s), ${summary.error} error(s), ${summary.warn} warning(s), ${summary.info} info${outDir ? `; wrote ${outDir}` : ''}\n`);
-  process.exit(summary.error ? 1 : 0);
+  const out = args.format === 'json' ? `${JSON.stringify({ ...json, outDir }, null, 2)}\n` : args.format === 'md' ? md : report(json, false);
+  const note = `seo-check: ${summary.pages} page(s), ${summary.error} error(s), ${summary.warn} warning(s), ${summary.info} info${outDir ? `; wrote ${outDir}` : ''}\n`;
+  // On a pipe a write is asynchronous: process.exit() right after it cuts the report at the pipe
+  // buffer (64 KiB). Exit only when both streams have taken everything.
+  process.exitCode = summary.error ? 1 : 0;
+  process.stdout.write(out, () => process.stderr.write(note, () => process.exit()));
 }
 
 function report(json, markdown) {
@@ -892,5 +894,8 @@ function report(json, markdown) {
   }
   return `${L.join('\n')}\n`;
 }
+
+// A reader that closes early (| head) is not an error; the write callbacks above still end the run.
+for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
 
 await main();

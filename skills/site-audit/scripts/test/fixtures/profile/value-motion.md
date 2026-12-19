@@ -1,0 +1,4 @@
+---
+motion:
+  stance: "off"
+---

@@ -49,7 +49,7 @@ Record the main term, secondary terms and the source of the numbers per page in 
 | Headings | a real outline (H2 sections, H3 inside them), no skipped levels, no headings used for styling |
 | URL | short, lowercase, words with hyphens, stable; changes only with a 301 (`site-structure`) |
 | Images | alt text that describes the content, file names with words, width and height set, modern formats |
-| Links | descriptive link text ("DocuWare pricing" rather than "here"); internal links follow `site-structure` (up, sideways, down) |
+| Links | descriptive link text ("Prices for the inspection" rather than "here"); internal links follow `site-structure` (up, sideways, down) |
 | Open Graph | title, description and an image for sharing |
 
 ## 3. Structured data

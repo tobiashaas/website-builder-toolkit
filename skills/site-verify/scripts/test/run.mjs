@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +32,35 @@ function run(args, cwd = here) {
   });
 }
 
+// The same run, but alone: it is its own process group and gets its own, empty temp folder (TMPDIR), so what it leaves
+// behind can be counted. A run that does not end is killed after `limit` ms, by the id of the child started here,
+// together with what that child started. Nothing else is ever killed.
+function runAlone(args, { limit = 60000, onStart } = {}) {
+  return new Promise((resolve) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
+    const group = process.platform !== 'win32';
+    const p = spawn(process.execPath, [cli, ...args], { cwd: here, detached: group, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } });
+    const killAll = () => { try { if (group) process.kill(-p.pid, 'SIGKILL'); else p.kill('SIGKILL'); } catch {} };
+    let stdout = '', stderr = '', killed = false;
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    const timer = setTimeout(() => { killed = true; killAll(); }, limit);
+    if (onStart) onStart(p);
+    p.on('close', async (status, signal) => {
+      clearTimeout(timer);
+      await new Promise((r) => setTimeout(r, 300)); // a folder that comes back just after the exit is left behind too
+      const left = fs.readdirSync(tmp);
+      let running = false; // is a process of the run still there, its browser for example?
+      if (group) { try { process.kill(-p.pid, 0); running = true; } catch {} }
+      if (running) { killAll(); await new Promise((r) => setTimeout(r, 300)); }
+      try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+      let json = null;
+      if (args.includes('json') && stdout) { try { json = JSON.parse(stdout); } catch {} }
+      resolve({ status, signal, stdout, stderr, json, left, running, killed });
+    });
+  });
+}
+
 let failed = 0, passed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log(`ok    ${name}`); }
@@ -41,6 +70,8 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 const find = (r, pred) => (r.json ? r.json.findings.filter(pred) : []);
 const has = (r, pred, msg) => assert(find(r, pred).length > 0, `${msg}\n      findings: ${JSON.stringify(r.json?.findings?.map((f) => [f.width, f.check, f.severity, f.selector]))}${r.stderr ? `\n      stderr: ${r.stderr}` : ''}`);
 const none = (r, pred, msg) => { const hit = find(r, pred); assert(hit.length === 0, `${msg}: ${JSON.stringify(hit)}`); };
+// Exactly one line from the script on stderr, and no stack trace.
+const oneLine = (r) => r.stderr.split('\n').filter((l) => l.startsWith('render-check: ')).length === 1 && !/^\s+at /m.test(r.stderr);
 
 // ---------------- usage errors (no Chrome needed) ----------------
 const usageNoUrl = await run([]);
@@ -49,14 +80,20 @@ const usageLevel = await run(['http://localhost/', '--level', 'x']);
 test('bad --level: exit 2', () => assert(usageLevel.status === 2, `status ${usageLevel.status}`));
 const usageWidths = await run(['http://localhost/', '--widths', '390,abc']);
 test('bad --widths: exit 2', () => assert(usageWidths.status === 2, `status ${usageWidths.status}`));
+const usageTimeout = await run(['http://localhost/', '--timeout', '0']);
+test('bad --timeout: exit 2', () => assert(usageTimeout.status === 2 && /--timeout takes seconds/.test(usageTimeout.stderr), `status ${usageTimeout.status}, ${usageTimeout.stderr}`));
 
 // ---------------- fixture server ----------------
 const served = [];
+const hanging = []; // requests to /hang: they are never answered
+let onHang = null; // called once, when the next of them arrives
 const server = http.createServer((req, res) => {
   const name = path.basename(new URL(req.url, 'http://x').pathname);
   const file = path.join(fixtures, name);
   served.push(name);
-  if (name === 'blocked.html') { res.writeHead(403, { 'content-type': 'text/html' }); res.end('<a href="/" style="font-size:8px;color:#eee">x</a>'); }
+  if (name === 'blocked.html' || name === '') { res.writeHead(403, { 'content-type': 'text/html' }); res.end('<a href="/" style="font-size:8px;color:#eee">x</a>'); }
+  else if (name === 'moved' || name === 'moved-ok') { res.writeHead(302, { location: name === 'moved' ? '/missing.html' : '/clean.html' }); res.end(); }
+  else if (name === 'hang') { hanging.push(res); if (onHang) { const f = onHang; onHang = null; f(); } }
   else if (name === 'lazy.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'); }
   else if (name === 'tall.svg') setTimeout(() => { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>'); }, 1200);
   else if (name.endsWith('.html') && fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file)); }
@@ -252,6 +289,84 @@ test('dialog: alert is dismissed and reported, the run finishes', () => has(dial
 const gone = await run([`${base}/missing.html`, '--widths', '390', ...common]);
 test('status: a document answering 404 is an error', () => { has(gone, (f) => f.check === 'load' && f.severity === 'error' && /HTTP 404/.test(f.detail), 'status error missing'); assert(gone.status === 1, `status ${gone.status}`); });
 
+// The status that counts is the one of the document the navigation ends on, however the URL is spelled.
+const bare = await run([base, '--widths', '390', ...common]); // no slash after the host: Chrome asks for <base>/
+test('status 403 for a URL without a trailing slash: reported, nothing else measured', () => assert(bare.status === 1 && find(bare, (f) => f.check === 'load' && /HTTP 403/.test(f.detail)).length === 1 && bare.json.findings.every((f) => f.check === 'load'), `status ${bare.status} ${JSON.stringify(bare.json?.findings)}`));
+const moved = await run([`${base}/moved`, '--widths', '390', ...common]);
+test('status after a redirect: the 404 of the final document is an error and its URL is named', () => {
+  has(moved, (f) => f.check === 'load' && f.severity === 'error' && /HTTP 404/.test(f.detail) && f.detail.includes(`redirected to ${base}/missing.html`), 'status error with the final URL missing');
+  assert(moved.status === 1 && moved.json.url === `${base}/moved` && moved.json.finalUrl === `${base}/missing.html`, `status ${moved.status}, url ${moved.json.url}, finalUrl ${moved.json.finalUrl}`);
+});
+const movedOk = await run([`${base}/moved-ok`, '--widths', '390', '--wait', '200', '--no-out']); // text format
+test('redirect to a working page: measured, the report names the final URL', () => assert(movedOk.status === 0 && movedOk.stdout.split('\n')[1] === `redirected to ${base}/clean.html` && /390 px  no findings/.test(movedOk.stdout), `status ${movedOk.status}\n${movedOk.stdout}`));
+
+// A report larger than a pipe holds (64 KiB) arrives whole, with the exit code it had. A reader that closes the pipe early ends the run quietly.
+const many = await runAlone([`${base}/many.html`, '--widths', '1280', ...common]);
+const shut = await runAlone([`${base}/bad.html`, '--widths', '390', ...common], { onStart: (p) => p.stdout.destroy() });
+test('pipe: a report over 64 KiB arrives whole; a closed pipe ends the run without a stack trace', () => {
+  const bytes = Buffer.byteLength(many.stdout);
+  assert(many.status === 1 && bytes > 2 * 65536, `status ${many.status}, ${bytes} bytes`);
+  assert(many.json && many.json.findings.length >= 560 && many.json.summary.error === many.json.findings.filter((f) => f.severity === 'error').length, `${bytes} bytes, ${many.json ? `${many.json.findings.length} findings` : 'not JSON'}`);
+  assert(shut.status === 1 && shut.stderr === '', `closed pipe: status ${shut.status}, stderr ${shut.stderr}`);
+});
+
+// A server that takes the connection and never answers: the run ends at --timeout, with a load error and the normal report.
+const hang = await runAlone([`${base}/hang`, '--widths', '390,1280', '--timeout', '1', ...common], { limit: 30000 });
+const asked = served.filter((n) => n === 'hang').length;
+test('time limit: a page that never answers is a load error after --timeout, the other widths are not tried', () => {
+  assert(!hang.killed, 'still running after 30 s');
+  assert(hang.status === 1 && hang.json && hang.json.findings.length === 1, `status ${hang.status} ${hang.stderr} ${hang.stdout.slice(0, 300)}`);
+  has(hang, (f) => f.width === 390 && f.check === 'load' && f.severity === 'error' && /did not answer within 1 s/.test(f.detail) && String(f.alsoAt) === '1280', 'load error missing');
+  assert(asked === 1, `the page was asked for ${asked} times`);
+});
+
+// A width at which nothing was measured must not read as clean, in the text report and in report.md.
+const blockedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
+const blockedText = await run([`${base}/blocked.html`, '--widths', '390,1280', '--wait', '200', '--out', blockedTmp]);
+const goneText = await run([`${base}/missing.html`, '--widths', '390,1280', '--wait', '200', '--no-out']);
+test('text and report.md: a width that was not measured says so; a width with only shared findings says so', () => {
+  assert(blockedText.status === 1 && /\n1280 px  not measured\n/.test(blockedText.stdout) && !/no findings/.test(blockedText.stdout), blockedText.stdout);
+  assert(/at 2 width\(s\), 2 of them not measured/.test(blockedText.stdout), blockedText.stdout);
+  const md = fs.readFileSync(path.join(blockedTmp, 'report.md'), 'utf8');
+  assert(/## 1280 px\n\nNot measured\.\n/.test(md) && !/\.png\)/.test(md) && !/No findings/.test(md), md);
+  // 404: the error page is measured at both widths and its findings are listed once, at the first
+  assert(/\n1280 px  no further findings, \d+ listed above also apply\n/.test(goneText.stdout) && !/not measured/.test(goneText.stdout), goneText.stdout);
+});
+fs.rmSync(blockedTmp, { recursive: true, force: true });
+
+// The browser dies in the middle of a run, the run is ended by a signal: the temp folder of the run shows what is left behind.
+// The browser is the child process of the run and is killed by its id.
+const posix = process.platform !== 'win32';
+const childrenOf = (pid) => execFileSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter((l) => l[1] === pid).map((l) => l[0]);
+let ps = posix;
+if (ps) { try { childrenOf(process.pid); } catch { ps = false; } }
+if (!posix) console.log('skip  dead browser, SIGTERM: not on Windows');
+else if (!ps) console.log('skip  dead browser: ps is missing');
+else {
+  const dead = await runAlone([`${base}/hang`, '--widths', '390', ...common], { onStart: (p) => { onHang = () => { for (const pid of childrenOf(p.pid)) { try { process.kill(pid, 'SIGKILL'); } catch {} } }; } });
+  test('dead browser: one line on stderr and exit 2, never exit 0 without output', () => {
+    assert(!dead.killed, 'still running after 60 s');
+    assert(dead.status === 2 && dead.stdout === '' && oneLine(dead) && /Chrome ended or closed the connection/.test(dead.stderr), `status ${dead.status}, stdout ${JSON.stringify(dead.stdout.slice(0, 100))}, stderr ${JSON.stringify(dead.stderr)}`);
+    assert(!dead.left.some((n) => n.startsWith('render-check-')), `profile folder left: ${dead.left}`);
+  });
+}
+const term = posix ? await runAlone([`${base}/hang`, '--widths', '390', ...common], { onStart: (p) => { onHang = () => p.kill('SIGTERM'); } }) : null;
+test('cleanup: the temp folder is empty after a normal run and after SIGTERM, and Chrome is gone', () => {
+  assert(many.left.length === 0 && !many.running, `after a normal run: ${many.left}${many.running ? ', a process is still running' : ''}`);
+  if (!term) return;
+  assert(term.signal === 'SIGTERM' && !term.killed && term.stdout === '' && term.stderr === '', `ended with status ${term.status}, signal ${term.signal}, stderr ${term.stderr}`);
+  assert(term.left.length === 0 && !term.running, `after SIGTERM: ${term.left}${term.running ? ', a process is still running' : ''}`);
+});
+
+// Errors of the run itself are one line on stderr and exit 2, not a stack trace with the exit code for findings.
+const ops = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
+fs.writeFileSync(path.join(ops, 'file'), '');
+const outOnFile = await run([`${base}/clean.html`, '--widths', '390', '--out', path.join(ops, 'file')]);
+test('operational error: --out on an existing file is one line and exit 2', () => assert(outOnFile.status === 2 && outOnFile.stdout === '' && oneLine(outOnFile), `status ${outOnFile.status}\n${outOnFile.stderr}`));
+const noProgram = await runAlone([`${base}/clean.html`, '--widths', '390', '--no-out', '--chrome', path.join(ops, 'file')]);
+test('operational error: --chrome on a file that is no program is one line and exit 2, nothing is left', () => assert(noProgram.status === 2 && oneLine(noProgram) && /could not be started/.test(noProgram.stderr) && noProgram.left.length === 0, `status ${noProgram.status}, left ${noProgram.left}\n${noProgram.stderr}`));
+fs.rmSync(ops, { recursive: true, force: true });
+
 // Clean page inside a project with website-builder/: default report folder, screenshots, exit 0.
 // realpath: on macOS os.tmpdir() sits behind a symlink and the CLI reports the resolved path.
 const proj = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-')));
@@ -278,6 +393,7 @@ test('clean: text format without data folder writes nothing and prints summary',
 });
 fs.rmSync(proj, { recursive: true, force: true });
 
+for (const res of hanging) res.destroy();
 server.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

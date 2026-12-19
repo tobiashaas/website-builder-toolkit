@@ -1,0 +1,7 @@
+/* slop-lint-disable-next-line -- vendor snippet, do not touch */
+.a { transition: all 1s; }
+/* slop-lint-disable-next-line: third-party widget */
+.b { transition: all 1s; }
+/* slop-lint-disable-next-line css/transition-all -- vendor snippet */
+.c { transition: all 1s; font-weight: 900; }
+.d { transition: all 1s; }
