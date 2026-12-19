@@ -39,7 +39,7 @@ Run the crawler. `<skills>` is the folder that holds the skill folders (the pare
 node <skills>/site-structure/scripts/inventory.mjs https://example.com --max 500
 ```
 
-It reads robots.txt and the sitemap (or crawls when there is none) and writes `website-builder/structure/inventory-<date>/` with one row per URL: status, redirects, title, description, canonical, H1, word count, internal links, click depth, JSON-LD types, and findings such as duplicate titles, orphans, deep pages, noindex pages in the sitemap and redirect chains. Details: `scripts/README.md`.
+It reads robots.txt and the sitemap (or crawls when there is none) and writes `website-builder/structure/inventory-<date>/` (a later run on that day: `inventory-<date>-02/`) with one row per URL: status, redirects, title, description, canonical, H1, word count, internal links, click depth, JSON-LD types, and findings such as duplicate titles, orphans, deep pages, noindex pages in the sitemap and redirect chains. Details: `scripts/README.md`.
 
 Then add per page, by hand or with the user: its **job** (one sentence), its **audience**, its **search intent** (see step 2), and a verdict: keep, merge, move, rewrite, delete. Search Console data, if available, decides which pages carry traffic and must not lose their URL.
 
@@ -95,13 +95,13 @@ For each type decide: post type or page, template, fields, taxonomies, relations
 - One relation per purpose (for example "contact person ↔ offer" once, not one per pillar).
 - Taxonomies answer one question each ("for whom": industry; "which manufacturer"). Do not mix them in one catch-all category.
 - Repeated content comes from loops and relations, never from copied cards.
-- Build mechanics per builder: `site-etch` (loops, components, conditions), `site-bricks` (query loops, templates with conditions, components). Plain sites: one data file per collection.
+- Build mechanics per builder: Etch's own skills in the connected tab (loops or data sources, components, conditions; `site-etch` says how to get them), `site-bricks` (query loops, templates with conditions, components). Plain sites: one data file per collection.
 
 ## 6. Relaunch and migration
 
 1. Freeze the inventory and export titles, descriptions, canonicals, structured data and the sitemap as the "before" state.
 2. Move in place first: same IDs, slugs, content and metadata in the new structure. Order by risk: the section with the least search traffic first, the one with the most last.
-3. Verify each step: every old URL returns 200 or one 301 to its new address, titles, canonicals and structured data unchanged, sitemap complete, no new orphans (`scripts/inventory.mjs` before and after; `site-verify` on the moved pages).
+3. Verify each step: every old URL returns 200 or one 301 to its new address, titles, canonicals and structured data unchanged, sitemap complete, no new orphans (`scripts/inventory.mjs` before and after: each run writes its own folder, compare the two; `site-verify` on the moved pages).
 4. Only then rewrite content, page by page, each with `site-direction` and `site-copy`.
 5. Keep a redirect map in `structure.md`: old URL → new URL → date → reason.
 

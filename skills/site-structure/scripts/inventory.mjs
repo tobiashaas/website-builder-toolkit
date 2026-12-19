@@ -71,13 +71,39 @@ function parseArgs(argv) {
   if (!a.url) usage('no URL given');
   for (const [name, v] of [['site URL', a.url], ['--sitemap', a.sitemap]]) {
     if (v === null) continue;
-    try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`${name} is not an http(s) URL: ${v}`); }
+    try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`${name} is not an http(s) URL: ${echoed(v)}`); }
   }
+  a.url = takeLogin(a.url);
+  if (a.sitemap !== null) a.sitemap = takeLogin(a.sitemap);
   return a;
 }
 
 // ---------------------------------------------------------------------------
-// Output folder: website-builder/structure/inventory-<YYYY-MM-DD>/ when a data folder exists
+// Login in the address
+// ---------------------------------------------------------------------------
+// A staging copy is often behind HTTP Basic auth, and its address then carries the login (https://user:password@host/).
+// fetch() refuses such an address. The login is taken out of it and sent as a header: to that origin only, so not
+// after a redirect to another host, and it reaches no report.
+const LOGINS = new Map(); // origin -> value of the Authorization header
+// An address that is turned down is echoed back in the error message, but not when it has an @ in it: then it may
+// hold a login, and where the login ends cannot be told in an address that is no web address.
+const echoed = (u) => (String(u).includes('@') ? '(not shown: it has an @ in it and may hold a login)' : u);
+function takeLogin(raw) {
+  const u = new URL(raw);
+  if (!u.username && !u.password) return raw;
+  const plain = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  LOGINS.set(u.origin, `Basic ${Buffer.from(`${plain(u.username)}:${plain(u.password)}`).toString('base64')}`);
+  u.username = '';
+  u.password = '';
+  return u.href;
+}
+function loginFor(url) {
+  try { const login = LOGINS.get(new URL(url).origin); return login ? { authorization: login } : {}; } catch { return {}; }
+}
+
+// ---------------------------------------------------------------------------
+// Output folder: website-builder/structure/inventory-<YYYY-MM-DD>/ when a data folder exists; a later run on that
+// day writes inventory-<YYYY-MM-DD>-02/ and so on
 // ---------------------------------------------------------------------------
 function findDataFolder(start) {
   let dir = path.resolve(start);
@@ -92,6 +118,17 @@ function findDataFolder(start) {
 function localDate(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+// A report folder is never written twice. A run that finds the name taken writes next to it, as <name>-02, <name>-03
+// and so on. mkdir without `recursive` fails when the folder exists, so two runs that start at the same moment
+// do not end in one folder either.
+function freshFolder(base) {
+  fs.mkdirSync(path.dirname(base), { recursive: true });
+  for (let n = 1; n <= 999; n++) {
+    const dir = n === 1 ? base : `${base}-${String(n).padStart(2, '0')}`;
+    try { fs.mkdirSync(dir); return dir; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new Error(`no free folder name left next to ${base}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -126,7 +163,7 @@ async function fetchChain(url, ua, accept = 'text/html,application/xhtml+xml;q=0
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     let res;
     try {
-      res = await fetch(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': ua, accept }, signal: AbortSignal.timeout(TIMEOUT) });
+      res = await fetch(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': ua, accept, ...loginFor(cur) }, signal: AbortSignal.timeout(TIMEOUT) });
     } catch (e) {
       return { chain, finalUrl: cur, status: 0, error: errText(e), headers: new Headers(), body: Buffer.alloc(0) };
     }
@@ -878,22 +915,23 @@ const json = {
   skippedUnsafe: [...c.skippedUnsafe],
 };
 
+// --out names the folder and the run writes into it, also over an older inventory. The default folder is a new one.
 let outDir = args.out;
 if (outDir === undefined) {
   const data = findDataFolder(process.cwd());
-  outDir = data ? path.join(data, 'structure', `inventory-${localDate()}`) : null;
-}
+  outDir = data ? freshFolder(path.join(data, 'structure', `inventory-${localDate()}`)) : null;
+} else if (outDir) fs.mkdirSync(outDir, { recursive: true });
 if (outDir) {
-  fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'inventory.csv'), `﻿${csv}`);
   fs.writeFileSync(path.join(outDir, 'inventory.json'), `${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, 'report.md'), md);
 }
 const report = args.format === 'json' ? `${JSON.stringify({ ...json, outDir }, null, 2)}\n` : args.format === 'csv' ? csv : md;
 // A write to a pipe completes later, so the process ends only once the whole report has left it: exiting right
-// after write() cut everything past the pipe buffer. A reader that closes the pipe early (| head) is not an error.
+// after write() cut everything past the pipe buffer. A reader that closes the pipe early (| head) is not an error:
+// the write then fails with EPIPE, on macOS at times with ENOTCONN or ECONNRESET (the pipe is a socket there).
 const end = (err) => {
-  const lost = err && err.code !== 'EPIPE';
+  const lost = err && !['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(err.code);
   const note = lost ? `inventory: the report could not be written to stdout (${err.message})` : `inventory: ${rows.length} URL(s), ${json.summary.error} error(s), ${json.summary.warn} warning(s), ${json.summary.info} info${outDir ? `; wrote ${outDir}` : ''}`;
   process.stderr.write(`${note}\n`, () => process.exit(lost ? 1 : 0));
 };

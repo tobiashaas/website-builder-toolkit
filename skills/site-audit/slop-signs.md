@@ -1,3 +1,4 @@
+<!-- last-reviewed: 2026-12-19 -->
 # Signs of generated design and copy
 
 > Adapted from [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, CC BY 4.0, via charles-unslop. Rewritten for any stack and extended with copy and brand tells. Keep this credit in copies.
@@ -50,7 +51,7 @@ A sign that the brand profile defines as part of the brand (a gradient, a heavy 
 - Exclamation marks in headings and buttons **(lint)** → plain statement
 - Clipped slogans ("Plan better. Plan faster. Plan together.", "Three tools. One goal.", "Built by X, for X") **(lint)** → one sentence with a reason or a number
 - Numbered labels ("01 / Service") on content without an order **(lint)** → no number; keep it for real steps
-- Hype words: supercharge, seamless, unlock, revolutionize, next level, cutting-edge, world-class **(lint)** → what the thing does
+- Hype words: supercharge, seamless, unlock, revolutionize, next level, cutting-edge, world-class **(lint)** → what the thing does. A word that is meant literally is no finding ("seamless gutters")
 - Changes without a reference ("+12%") **(lint, info)** → "+12 % vs last month"
 - Wordy placeholders ("Search anything…") → "Search"
 - Trailing periods on labels and buttons **(lint)** → none

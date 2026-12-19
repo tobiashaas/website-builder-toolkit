@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CSS effect, start states</title>
+<script>document.documentElement.classList.add('js')</script>
+<style id="site">body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#111;background:#fff} main{padding:16px} .spacer{height:1400px}
+/* Start states: each is overridden once a script has added a class. display: block on a section is the one declaration here that never does anything. */
+.reveal{display:block;opacity:0;transform:translateY(24px);transition:opacity .4s,transform .4s} .reveal.is-in{opacity:1;transform:none}
+.js .intro{opacity:0} .js .intro.is-in{opacity:1}
+.step.is-armed{opacity:0} .step.is-armed.is-in{opacity:1}
+.note{visibility:hidden} body.ready .note{visibility:visible}</style></head>
+<body><main><h1>Start states</h1>
+<p class="intro">Intro that a script shows as soon as the page is there</p>
+<p class="note">Note that shows once the body is marked ready</p>
+<div class="spacer">Spacer text</div>
+<section class="reveal"><h2>First block</h2><p>Text of the first block</p></section>
+<section class="reveal"><h2>Second block</h2><p>Text of the second block</p></section>
+<section class="step"><h2>Third block</h2><p>Text of a block that a script arms first and shows later</p></section>
+</main>
+<script>document.querySelector('.intro').classList.add('is-in');document.body.classList.add('ready');
+const seen=new IntersectionObserver((list)=>list.forEach((e)=>{if(e.isIntersecting){e.target.classList.add('is-in');seen.unobserve(e.target)}}));document.querySelectorAll('.reveal').forEach((e)=>seen.observe(e));document.querySelectorAll('.step').forEach((e)=>{e.classList.add('is-armed');seen.observe(e)})</script>
+</body></html>

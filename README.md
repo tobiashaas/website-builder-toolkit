@@ -43,7 +43,7 @@ The wizard looks at your project, asks one question at a time with a recommendat
 | `site-accessibility` | WCAG 2.2 AA check: brand contrast matrix with `contrast.mjs`, axe-core scan, keyboard, screen reader, zoom |
 | `site-acss` | Automatic.css: real tokens and utilities, no invented names ([docs](https://docs.automaticcss.com/)) |
 | `site-styleguide` | Automatic.css styleguide: values bound to real tokens, computed contrast per surface, values without a slot, and how to bring them into the dashboard |
-| `site-etch` | Etch: where styles belong, safe write paths, frontend checks ([docs](https://docs.etchwp.com/)) |
+| `site-etch` | Etch: what the toolkit asks on top of Etch's own skills: brand values in one place, the user's edits, checks on the served page ([docs](https://docs.etchwp.com/)) |
 | `site-bricks` | Bricks: global classes, variables, theme styles, with or without ACSS ([docs](https://academy.bricksbuilder.io/)) |
 
 Without a framework or builder, the core skills work with plain CSS tokens.

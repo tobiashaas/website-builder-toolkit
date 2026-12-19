@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CSS effect, values that come to the same pixels</title>
+<style id="site">body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#111;background:#fff}
+/* At 390 and 1440 px the container is as wide as the screen and the picture is not squeezed: auto comes to the same pixels as without it. display: block on a div is the one declaration here that never does anything. */
+.wrap{display:block;max-width:1440px;margin:0 auto;padding:16px;box-sizing:border-box} img.fluid{max-width:100%;height:auto}</style></head>
+<body><div class="wrap"><h1>Centered container</h1><p>Text in a container that is centered on wide screens</p>
+<img class="fluid" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23999999'/%3E%3C/svg%3E" alt="Grey picture" width="300" height="200"></div></body></html>

@@ -77,6 +77,15 @@ const badMax = await run([`${A}/`, '--max', '0']);
 test('bad --max: exit 1', () => assert(badMax.status === 1, `status ${badMax.status}`));
 const ftp = await run(['ftp://example.org/']);
 test('non-http URL: exit 1', () => assert(ftp.status === 1, `status ${ftp.status}`));
+// An address that is turned down is named in the error, unless it may hold a login.
+test('non-http URL: named in the error line', () => assert(/is not an http\(s\) URL: ftp:\/\/example\.org\//.test(ftp.stderr), ftp.stderr.split('\n')[0]));
+for (const bad of [['ftp://demo:s3cret@example.com/x'], ['https://demo:s3cret@example.com:99999/'], ['demo:s3cret@example.com'], ['http://127.0.0.1:9/', '--sitemap', 'ftp://demo:s3cret@example.com/sitemap.xml']]) {
+  const turned = await run([...bad, '--no-out']);
+  test(`turned-down address with a login is not echoed back: ${bad.join(' ').replace('s3', 'x')}`, () => {
+    assert(turned.status === 1 && /is not an http\(s\) URL/.test(turned.stderr), `status ${turned.status}, ${turned.stderr.split('\n')[0]}`);
+    assert(!/s3|cret/.test(turned.stdout + turned.stderr), `the password is in the output: ${turned.stderr.split('\n')[0]}`);
+  });
+}
 
 // Start URL that cannot be fetched: closed port
 const closed = http.createServer();
@@ -241,7 +250,59 @@ test('--no-out inside a project writes nothing; --format csv prints CSV', () => 
 const explicitOut = path.join(proj, 'custom');
 await run([`${B}/`, '--out', explicitOut, '--delay', '0']);
 test('--out writes to the given folder', () => assert(fs.existsSync(path.join(explicitOut, 'report.md')), 'report.md missing'));
+// A second run on the same day, here of another site: its own folder, and the first inventory as it was.
+const firstInventory = fs.readFileSync(path.join(outDir, 'inventory.json'), 'utf8');
+const second = await run([`${B}/`, '--delay', '0', '--format', 'json'], proj);
+test('data folder: a second run on that day writes inventory-<date>-02 and leaves the first one alone', () => {
+  assert(second.status === 0 && second.json?.outDir === `${fs.realpathSync(outDir)}-02`, `status ${second.status}, outDir ${second.json?.outDir}`);
+  assert(fs.readdirSync(path.join(proj, 'website-builder', 'structure')).sort().join() === `inventory-${today},inventory-${today}-02`, fs.readdirSync(path.join(proj, 'website-builder', 'structure')).join());
+  assert(JSON.parse(fs.readFileSync(path.join(`${outDir}-02`, 'inventory.json'), 'utf8')).startUrl === `${B}/`, 'the second folder holds the second site');
+  assert(fs.readFileSync(path.join(outDir, 'inventory.json'), 'utf8') === firstInventory, 'the first inventory was changed');
+});
+// With --out the folder is the user's choice: the run writes into it, also a second time.
+const explicitAgain = await run([`${A}/`, '--out', explicitOut, '--delay', '0', '--format', 'json']);
+test('--out writes into the named folder every time', () => {
+  assert(explicitAgain.json?.outDir === explicitOut && !fs.existsSync(`${explicitOut}-02`), `outDir ${explicitAgain.json?.outDir}`);
+  assert(JSON.parse(fs.readFileSync(path.join(explicitOut, 'inventory.json'), 'utf8')).startUrl === `${A}/`, 'the named folder holds the last run');
+});
 fs.rmSync(proj, { recursive: true, force: true });
+
+// ---------------- site L: behind HTTP Basic auth ----------------
+// The login in the address is sent as a header, to that origin only, and no output names it.
+const basic = `Basic ${Buffer.from('demo:s3cret!').toString('base64')}`;
+const doc = (title) => `<!doctype html><html lang="en"><head><title>${title}</title></head><body><h1>${title}</h1>`;
+const otherHits = [];
+const other = await new Promise((r) => { const s = http.createServer((q, a) => { otherHits.push(q.headers.authorization); a.writeHead(200, { 'content-type': 'text/html' }); a.end(doc('Other')); }); s.listen(0, '127.0.0.1', () => r(s)); });
+const O = `http://127.0.0.1:${other.address().port}`;
+const siteL = await new Promise((r) => { const s = http.createServer((q, a) => {
+  if (q.headers.authorization !== basic) { a.writeHead(401, { 'www-authenticate': 'Basic realm="staging"' }); a.end('login needed'); return; }
+  if (q.url === '/away/') { a.writeHead(302, { location: `${O}/landing/` }); a.end(); return; }
+  if (q.url === '/robots.txt' || q.url.endsWith('.xml')) { a.writeHead(404); a.end(); return; }
+  a.writeHead(200, { 'content-type': 'text/html' });
+  a.end(`${doc('L')}${q.url === '/' ? '<a href="/inside/">a</a><a href="/away/">b</a>' : ''}`);
+}); s.listen(0, '127.0.0.1', () => r(s)); });
+const L = `127.0.0.1:${siteL.address().port}`;
+const projL = fs.mkdtempSync(path.join(os.tmpdir(), 'inventory-test-'));
+fs.mkdirSync(path.join(projL, 'website-builder'));
+const withLogin = await run([`http://demo:s3cret%21@${L}/`, '--sitemap', `${O}/sitemap.xml`, '--delay', '0', '--format', 'json'], projL);
+const noLogin = await run([`http://${L}/`, ...fast]);
+test('login in the address: sent as a header, the site is read', () => {
+  assert(withLogin.status === 0 && withLogin.json, `status ${withLogin.status}, ${withLogin.stderr}`);
+  assert(['/', '/inside/'].every((p) => withLogin.json.pages.find((r) => r.url === `http://${L}${p}`)?.status === 200), JSON.stringify(withLogin.json.pages.map((r) => [r.url, r.status])));
+  assert(withLogin.json.startUrl === `http://${L}/`, withLogin.json.startUrl);
+});
+test('login in the address: not sent to another origin (redirect target, sitemap)', () => {
+  assert(otherHits.length >= 2 && otherHits.every((h) => h === undefined), JSON.stringify(otherHits));
+});
+test('login in the address: in no output and no file', () => {
+  const dir = withLogin.json.outDir;
+  const all = withLogin.stdout + withLogin.stderr + fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+  assert(fs.readdirSync(dir).length === 3 && !/s3cret|demo[:@]/.test(all), `the login is in the output: ${all.match(/.{0,60}(?:s3cret|demo[:@]).{0,30}/)}`);
+});
+test('without the login the start page answers 401 and the run says so', () => assert(noLogin.status === 1 && /HTTP 401/.test(noLogin.stderr), `status ${noLogin.status}, ${noLogin.stderr}`));
+fs.rmSync(projL, { recursive: true, force: true });
+siteL.close();
+other.close();
 
 // ---------------- site C: limits of the crawler ----------------
 // Foreign host on 127.0.0.1, site on localhost: different host names, same machine.

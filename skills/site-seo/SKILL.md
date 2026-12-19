@@ -6,7 +6,7 @@ license: CC-BY-4.0
 <!-- last-reviewed: 2026-11-17 -->
 # SEO
 
-Composes with: `site-structure` (page types, one leading page per topic, inventory), `site-copy` (titles and descriptions are copy, in the brand's voice), `site-brand` (facts, locations, phone numbers), `site-verify` (before handing over). Reports go to `website-builder/reports/<date>-seo/` (create the folder if it is missing).
+Composes with: `site-structure` (page types, one leading page per topic, inventory), `site-copy` (titles and descriptions are copy, in the brand's voice), `site-brand` (facts, locations, phone numbers), `site-verify` (before handing over). `seo-check` writes to `website-builder/reports/`: `<date>-<slug>-seo/` for one page, `<date>-seo/` for several pages or an inventory, and a later run on that day to its own folder (`…-seo-02/`).
 
 ## Start
 

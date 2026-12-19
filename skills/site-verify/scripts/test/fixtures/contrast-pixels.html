@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Contrast, read from the pixels</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#111;background:#fff} main{padding:16px} p{margin:0} .case{position:relative;margin:0 0 16px} button{font:inherit}
+/* What a pseudo-element or an svg draws behind the text is in no style of the text or its ancestors. */
+.panel{isolation:isolate;padding:16px} .panel::before{content:"";position:absolute;inset:0;z-index:-1;background:#16202a} .light{color:#fff} .dark{color:#2b3a48}
+.photo{isolation:isolate;padding:16px;color:#fff} .photo::before{content:"";position:absolute;inset:0;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%2316202a'/%3E%3C/svg%3E")} .photo.pale::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23dddddd'/%3E%3C/svg%3E")}
+.shape{padding:16px;color:#fff} .shape svg{position:absolute;inset:0;width:100%;height:100%} .shape p{position:relative}
+.half{isolation:isolate;padding:16px;color:#fff} .half::before{content:"";position:absolute;inset:0 auto 0 0;width:140px;z-index:-1;background:#16202a}
+.veil{padding:16px;background:#333;color:#fff} .veil::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.5);pointer-events:none}
+/* What changes the color on its way to the screen. The shut box takes no room: the faded text lies in its place. */
+.shut{height:0;margin:0;overflow:hidden;opacity:.9} .faded{opacity:.3} .group{opacity:.3} .muted{opacity:.85} .dim{padding:8px;background:#fff;filter:brightness(.5)} .dim p{color:#767676}
+.blend{color:#fff;mix-blend-mode:difference} .fill{color:#111;-webkit-text-fill-color:#eee}
+/* What cannot be measured. */
+.under{opacity:.9} .lid{position:absolute;inset:0;background:#eee}
+.pulse{isolation:isolate;padding:16px;color:#fff} .pulse::before{content:"";position:absolute;inset:0;z-index:-1;background:#16202a;animation:pulse 2s infinite alternate} @keyframes pulse{to{background:#2b3a48}}</style></head>
+<body><main><h1>Read from the pixels</h1>
+<div class="case panel"><p class="light">Light text on a pseudo-element panel</p></div>
+<div class="case panel"><p class="dark">Dark text on a pseudo-element panel</p></div>
+<div class="case photo"><p>Light text on a dark pseudo-element image</p></div>
+<div class="case photo pale"><p>Light text on a pale pseudo-element image</p></div>
+<div class="case shape"><svg aria-hidden="true"><rect width="100%" height="100%" fill="#16202a"/></svg><p>Light text on a dark shape</p></div>
+<div class="case shape"><svg aria-hidden="true"><rect width="100%" height="100%" fill="#dddddd"/></svg><p>Light text on a pale shape</p></div>
+<div class="case half"><p>Light text that starts on a narrow panel and runs on over the white page</p></div>
+<div class="case veil"><p>Light text under a veil</p></div>
+<div class="case shut"><p>Text in a shut box</p></div>
+<div class="case"><p class="faded">Faded text</p></div>
+<div class="case group"><p>Text in a faded group</p></div>
+<div class="case"><p class="muted">Muted text</p></div>
+<div class="case dim"><p>Text in a dimmed box</p></div>
+<div class="case"><p class="blend">Blended text</p></div>
+<div class="case"><p class="fill">Text with a pale fill</p></div>
+<div class="case"><button disabled style="color:#aaa;background:#ccc;border:0;padding:8px 16px">Inactive button</button> <a href="#x" aria-disabled="true" style="color:#bbb">Inactive link</a></div>
+<div class="case"><p class="under">Text under a lid</p><div class="lid"></div></div>
+<div class="case pulse"><p>Light text on a moving panel</p></div>
+</main></body></html>

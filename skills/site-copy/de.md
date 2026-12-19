@@ -1,3 +1,4 @@
+<!-- last-reviewed: 2026-12-19 -->
 # German copy: tells and conventions
 
 Load this when the copy is German. The brand profile decides address form and gendering; this file lists what reads as generated in German and how to fix it. Lint: `node <skills>/site-audit/scripts/slop-lint.mjs <paths> --lang de` (`<skills>`: the folder that holds the skill folders).
@@ -17,7 +18,7 @@ Load this when the copy is German. The brand profile decides address form and ge
 | „nicht nur … sondern auch …“, „Kein X, sondern Y“ | state the positive claim; a contrast only when the contrast is the information |
 | „Ihr Partner für …“, „Ihr kompetenter Ansprechpartner“ | name the person, place or service |
 | „ganzheitlich“, „maßgeschneidert“, „innovativ“ without the concrete thing | list the parts, name what was adapted, name the innovation |
-| „revolutionär“, „bahnbrechend“, „einzigartig“, „perfekt“, „optimal“, „next level“ | delete or replace with a checkable fact |
+| „revolutionär“, „bahnbrechend“, „einzigartig“, „perfekt“, „optimal“, „next level“ | delete or replace with a checkable fact; a word that is meant literally stays („die optimale Lagertemperatur: 4 °C“) |
 | „Wir freuen uns auf Ihre Anfrage!“ | a concrete next step: who calls back, what to bring |
 | Staccato: „Schnell. Einfach. Sicher.“ | one full sentence with a reason |
 | Rhetorical questions in body copy („Kennen Sie das?“) | state the situation |

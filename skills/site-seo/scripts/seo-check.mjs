@@ -66,10 +66,34 @@ function parseArgs(argv) {
     else a.urls.push(t);
   }
   for (const u of a.urls) {
-    try { const p = new URL(u); if (!/^https?:$/.test(p.protocol)) throw 0; } catch { usage(`not an http(s) URL: ${u}`); }
+    try { const p = new URL(u); if (!/^https?:$/.test(p.protocol)) throw 0; } catch { usage(`not an http(s) URL: ${echoed(u)}`); }
   }
   if (!a.urls.length && !a.inventory) usage('no URL given');
+  a.urls = a.urls.map(takeLogin);
   return a;
+}
+
+// ---------------------------------------------------------------------------
+// Login in the address
+// ---------------------------------------------------------------------------
+// A staging copy is often behind HTTP Basic auth, and its address then carries the login (https://user:password@host/).
+// fetch() refuses such an address. The login is taken out of it and sent as a header: to that origin only, so not
+// after a redirect to another host, and it reaches no report.
+const LOGINS = new Map(); // origin -> value of the Authorization header
+// An address that is turned down is echoed back in the error message, but not when it has an @ in it: then it may
+// hold a login, and where the login ends cannot be told in an address that is no web address.
+const echoed = (u) => (String(u).includes('@') ? '(not shown: it has an @ in it and may hold a login)' : u);
+function takeLogin(raw) {
+  const u = new URL(raw);
+  if (!u.username && !u.password) return raw;
+  const plain = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  LOGINS.set(u.origin, `Basic ${Buffer.from(`${plain(u.username)}:${plain(u.password)}`).toString('base64')}`);
+  u.username = '';
+  u.password = '';
+  return u.href;
+}
+function loginFor(url) {
+  try { const login = LOGINS.get(new URL(url).origin); return login ? { authorization: login } : {}; } catch { return {}; }
 }
 
 // ---------------------------------------------------------------------------
@@ -88,6 +112,23 @@ function findDataFolder(start) {
 function localDate(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+// A report folder is never written twice. A run that finds the name taken writes next to it, as <name>-02, <name>-03
+// and so on. mkdir without `recursive` fails when the folder exists, so two runs that start at the same moment
+// do not end in one folder either.
+function freshFolder(base) {
+  fs.mkdirSync(path.dirname(base), { recursive: true });
+  for (let n = 1; n <= 999; n++) {
+    const dir = n === 1 ? base : `${base}-${String(n).padStart(2, '0')}`;
+    try { fs.mkdirSync(dir); return dir; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new Error(`no free folder name left next to ${base}`);
+}
+// Host and path of a page as a folder name, the same way render-check names its folder for that page.
+function slugFor(url) {
+  const u = new URL(url);
+  const s = `${u.hostname.replace(/^www\./, '')}${u.pathname}`.toLowerCase().replace(/\.(html?|php)$/, '');
+  return s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'page';
 }
 
 // URLs from an inventory.json written by site-structure/scripts/inventory.mjs: fetched HTML
@@ -131,7 +172,7 @@ async function fetchChain(url, ua, accept = 'text/html,application/xhtml+xml;q=0
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     let res;
     try {
-      res = await fetch(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': ua, accept }, signal: AbortSignal.timeout(TIMEOUT) });
+      res = await fetch(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': ua, accept, ...loginFor(cur) }, signal: AbortSignal.timeout(TIMEOUT) });
     } catch (e) {
       return { chain, finalUrl: cur, status: 0, error: errText(e), headers: new Headers(), body: Buffer.alloc(0) };
     }
@@ -223,9 +264,12 @@ function decodeEntities(s) {
   });
 }
 const squash = (s) => String(s).replace(/\s+/g, ' ').trim();
-const textOf = (html) => squash(decodeEntities(String(html).replace(/<[^>]*>/g, ' ')));
-// Comparison form: lowercase letters and digits, everything else one space
-const norm = (s) => squash(textOf(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' '));
+// Soft hyphen, zero-width space, word joiner and byte order mark take no room on the page: "Stan&#173;dard" reads "Standard".
+const textOf = (html) => squash(decodeEntities(String(html).replace(/<[^>]*>/g, ' ')).replace(/[\u00ad\u200b\u2060\ufeff]/g, ''));
+// Comparison form: lowercase letters and digits, everything else one space (format characters such as direction marks are dropped)
+const norm = (s) => squash(textOf(s).normalize('NFKC').toLowerCase().replace(/\p{Cf}+/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' '));
+// Elements that sit inside a line of text. A word can run through them without a space: Super<span>Phone</span>, 49<sup>,99</sup>.
+const INLINE_TAG = /<\/?(?:a|abbr|acronym|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|nobr|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 const short = (s, n = 80) => { s = squash(String(s)); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 function parseAttrs(s) {
@@ -238,12 +282,13 @@ function parseAttrs(s) {
   }
   return out;
 }
+// names: the element names to return, or null for every element. end is the place right after the tag.
 function* tags(html, names) {
   const re = /<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   let m;
   while ((m = re.exec(html))) {
     const name = m[1].toLowerCase();
-    if (names.includes(name)) yield { name, attrs: parseAttrs(m[2]) };
+    if (!names || names.includes(name)) yield { name, attrs: parseAttrs(m[2]), end: re.lastIndex };
   }
 }
 function elements(html, name) {
@@ -252,11 +297,22 @@ function elements(html, name) {
 }
 // Text of an element including image alt text (accessible name approximation)
 const nameOf = (inner) => squash(`${textOf(inner)} ${[...tags(inner, ['img'])].map((t) => t.attrs.alt || '').join(' ')}`);
+// The same for a link, which is also named by the aria-label of what it contains. An svg keeps its name as one (parsePage).
+const linkNameOf = (inner) => squash(`${nameOf(inner)} ${[...tags(inner, null)].map((t) => t.attrs['aria-label'] || '').join(' ')}`);
+const attrText = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function parsePage(html, pageUrl) {
   html = html.replace(/<!--[\s\S]*?-->/g, ' ');
   const jsonLd = [...html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]);
-  const clean = html.replace(/<(script|style|noscript|template|svg|iframe|object)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  // An svg is no text, but it can have a name: its aria-label or its <title>. The name stays on a placeholder, so that a
+  // link or a breadcrumb entry that is an icon is not taken for empty.
+  const named = html.replace(/<svg\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/svg\s*>/gi, (m, attrs, inner) => {
+    const a = parseAttrs(attrs);
+    if ((a['aria-hidden'] || '').trim().toLowerCase() === 'true') return ' ';
+    const name = squash(a['aria-label'] || '') || textOf(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(inner)?.[1] ?? '');
+    return name ? ` <span role="img" aria-label="${attrText(name)}"></span> ` : ' ';
+  });
+  const clean = named.replace(/<(script|style|noscript|template|svg|iframe|object)\b[\s\S]*?<\/\1\s*>/gi, ' ');
   const head = /<head\b[\s\S]*?<\/head\s*>/i.exec(clean)?.[0] ?? '';
   const body = head ? clean.replace(head, ' ') : clean;
 
@@ -289,12 +345,33 @@ function parsePage(html, pageUrl) {
     if (!src || src.startsWith('data:')) src = t.attrs['data-src'] || t.attrs['data-lazy-src'] || src;
     return { src, hasAlt: 'alt' in t.attrs, width: t.attrs.width, height: t.attrs.height };
   });
+  // aria-labelledby: the text of the elements it names, read up to the first closing tag of the same name. Built on first use.
+  let byId = null;
+  const labelledBy = (ids) => {
+    if (!byId) {
+      byId = new Map();
+      for (const t of tags(body, null)) {
+        if (!t.attrs.id || byId.has(t.attrs.id)) continue;
+        const close = new RegExp(`</${t.name}\\s*>`, 'gi');
+        close.lastIndex = t.end;
+        const m = close.exec(body);
+        byId.set(t.attrs.id, squash(`${t.attrs['aria-label'] || ''} ${t.attrs.alt || ''} ${m ? linkNameOf(body.slice(t.end, m.index)) : ''}`));
+      }
+    }
+    return squash(String(ids || '').split(/\s+/).map((id) => byId.get(id) || '').join(' '));
+  };
   p.links = elements(body, 'a').filter((e) => e.attrs.href !== undefined).map((e) => ({
     href: e.attrs.href.trim(), abs: abs(e.attrs.href), rel: (e.attrs.rel || '').toLowerCase().split(/\s+/),
-    text: nameOf(e.inner), label: squash(e.attrs['aria-label'] || ''), title: squash(e.attrs.title || ''),
+    text: linkNameOf(e.inner), label: (e.attrs['aria-labelledby'] && labelledBy(e.attrs['aria-labelledby'])) || squash(e.attrs['aria-label'] || ''), title: squash(e.attrs.title || ''),
   }));
   p.jsonLd = jsonLd;
+  // The visible text in two readings: every tag is a gap, and inline tags are none. Neither is right everywhere
+  // (<li>A</li><li>B</li> against Super<span>Phone</span>), so a claim counts as visible when one of them has it.
   p.visible = textOf(body);
+  const tight = textOf(body.replace(INLINE_TAG, ''));
+  p.readings = tight === p.visible ? [p.visible] : [p.visible, tight];
+  // Names that are not text on the page: aria-label and image alt text
+  p.labels = [...tags(body, null)].flatMap((t) => [t.attrs['aria-label'], t.name === 'img' ? t.attrs.alt : '']).filter(Boolean).join(' \n ');
   // Contact text: footer and address elements, plus tel: links anywhere
   p.contact = [...elements(body, 'footer'), ...elements(body, 'address')].map((e) => textOf(e.inner)).join(' \n ');
   // A malformed escape (tel:100%) must not end the run: keep the raw text then.
@@ -438,17 +515,32 @@ function textVisible(value, visibleNorm) {
   for (let i = 0; i + 3 <= w.length; i++) { total++; if (visibleNorm.includes(w.slice(i, i + 3).join(' '))) hit++; }
   return hit / total >= 0.8;
 }
-// Numbers in visible text, read as both 1,234.56 and 1.234,56
+// Numbers in visible text, read as both 1,234.56 and 1.234,56. Numbers that only stand next to each other are read one
+// by one ("Art.-Nr. 12345 49,99 €", "4.6 27 reviews"); a space joins them as a thousands separator (1 234,56) and, as a
+// whole, where markup split one number (49 ,99).
 function visibleNumbers(text) {
   const out = new Set();
-  for (const m of text.matchAll(/\d[\d.,'\u00a0\u202f ]*\d|\d/g)) {
-    const raw = m[0].replace(/[\s'\u00a0\u202f]/g, '');
+  const read = (token) => {
+    const raw = token.replace(/'/g, '');
     for (const [th, dec] of [[',', '.'], ['.', ',']]) {
-      const s = raw.split(th).join('').replace(dec, '.');
-      const n = Number(s);
+      const n = Number(raw.split(th).join('').replace(dec, '.'));
       if (Number.isFinite(n)) out.add(Math.round(n * 100) / 100);
     }
     for (const part of raw.split(/[.,]/)) if (part) out.add(Number(part));
+  };
+  for (const m of text.matchAll(/\d[\d.,'\u00a0\u202f ]*\d|\d/g)) {
+    const tokens = m[0].split(/[\s\u00a0\u202f]+/).filter(Boolean);
+    if (tokens.length > 1) read(tokens.join(''));
+    for (let i = 0; i < tokens.length; i++) {
+      read(tokens[i]);
+      if (!/^\d{1,3}$/.test(tokens[i])) continue;
+      let joined = tokens[i];
+      for (let j = i + 1; j < tokens.length && /^\d{3}(?:[.,]\d+)?$/.test(tokens[j]); j++) {
+        joined += tokens[j];
+        read(joined);
+        if (/[.,]/.test(tokens[j])) break;
+      }
+    }
   }
   return out;
 }
@@ -457,23 +549,54 @@ const MONTHS = {
   de: ['januar', 'februar', 'märz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember'],
   en: ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'],
 };
-function dateVisible(iso, visibleLower) {
+// The month as the language of the page writes it in a date ("5 de diciembre", "5 grudnia"), from the locale data of
+// the runtime. Nothing for a language the runtime does not know, and nothing for a month that is written as a number.
+const monthCache = new Map();
+function monthsIn(lang, mo) {
+  const key = `${lang}|${mo}`;
+  if (!monthCache.has(key)) {
+    const names = new Set();
+    try {
+      if (lang && Intl.DateTimeFormat.supportedLocalesOf(lang).length) {
+        const date = new Date(Date.UTC(2024, mo - 1, 15));
+        for (const month of ['long', 'short']) {
+          for (const opts of [{ day: 'numeric', month }, { month }]) {
+            const part = new Intl.DateTimeFormat(lang, { ...opts, timeZone: 'UTC' }).formatToParts(date).find((x) => x.type === 'month');
+            const name = (part ? part.value : '').toLowerCase().replace(/\.$/, '');
+            if (name.length >= 3 && /^[\p{L}\p{M}]+$/u.test(name)) names.add(name);
+          }
+        }
+      }
+    } catch {}
+    monthCache.set(key, [...names]);
+  }
+  return monthCache.get(key);
+}
+const reText = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Is the day of an ISO date written on the page? Numeric (5.12., 05.12.2026, 12/5/26, 2026-12-05), with the month
+// as a word (5. Dezember, 05. Dez., December 5th, 5th of December), as the start of a range (5.–7. Dezember,
+// 5. bis 7.12., December 5–7) and as 12月5日. Every place the day occurs is tried, not only the first.
+function dateVisible(iso, visibleLower, lang) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
   if (!m) return true;
   const [y, mo, d] = [m[1], Number(m[2]), Number(m[3])];
-  const dd = String(d).padStart(2, '0'), mm = String(mo).padStart(2, '0');
-  const cands = [`${y}-${mm}-${dd}`, `${d}.${mo}.`, `${dd}.${mm}.`, `${d}.${mm}.`, `${dd}.${mo}.`, `${mo}/${d}/${y}`, `${mm}/${dd}/${y}`, `${d}/${mo}/${y}`, `${dd}/${mm}/${y}`];
-  for (const names of Object.values(MONTHS)) {
-    const full = names[mo - 1], abbr = full.slice(0, 3);
-    cands.push(`${d}. ${full}`, `${d}. ${abbr}`, `${d} ${full}`, `${d} ${abbr}`, `${full} ${d}`, `${abbr} ${d}`, `${abbr}. ${d}`);
-  }
-  const t = visibleLower.replace(/\s+/g, ' ');
-  return cands.some((c) => {
-    const i = t.indexOf(c);
-    if (i < 0) return false;
-    const before = t[i - 1], after = t[i + c.length];
-    return !(before && /\d/.test(before)) && !(after && /\d/.test(after) && !c.endsWith('.'));
-  });
+  if (mo < 1 || mo > 12) return true;
+  const D = `0?${d}`, M = `0?${mo}`, Y = `(?:${y}|${y.slice(2)})`;
+  const nth = '(?:\\.|st|nd|rd|th|er|e|º)?';
+  const upTo = `(?: ?(?:[-–—/+&]|bis(?: zum)?|und|to|and|through|until) ?\\d{1,2}${nth})?`;
+  const upToDot = '(?: ?(?:[-–—/+&]|bis(?: zum)?|und) ?\\d{1,2}\\.)?';
+  const names = new Set(monthsIn(lang, mo));
+  for (const list of Object.values(MONTHS)) { names.add(list[mo - 1]); names.add(list[mo - 1].slice(0, 3)); }
+  const word = `(?:${[...names].sort((a, b) => b.length - a.length).map(reText).join('|')})`;
+  const forms = [
+    `${y}-${M}-${D}(?!\\d)`,
+    `${D}\\.${upToDot} ?${M}\\.`,
+    `${M}/${D}/${Y}(?!\\d)`, `${D}/${M}/${Y}(?!\\d)`, `${D}-${M}-${y}(?!\\d)`,
+    `${D}${nth}${upTo} ?(?:of |de |d['’] ?)?${word}`,
+    `${word}\\.?,? ?${D}(?!\\d)`,
+    `${M}[月월] ?${D}[日일]`,
+  ];
+  return new RegExp(`(?<!\\d)(?:${forms.join('|')})`, 'u').test(visibleLower.replace(/\s+/g, ' '));
 }
 
 // ---------------------------------------------------------------------------
@@ -619,7 +742,7 @@ function checkPage(pg, ctx) {
   const ex = (a) => `${a.slice(0, EXAMPLES).join(', ')}${a.length > EXAMPLES ? ', …' : ''}`;
   if (nofollowInternal.length) F('warn', 'internal-nofollow', `${nofollowInternal.length} internal link(s) with rel=nofollow: ${ex(nofollowInternal)}`);
   if (insecure.length) F('warn', 'insecure-link', `${insecure.length} link(s) to http:// from an https page: ${ex(insecure)}`);
-  if (empty.length) F('error', 'empty-anchor', `${empty.length} link(s) without text, alt or aria-label: ${ex(empty)}`);
+  if (empty.length) F('error', 'empty-anchor', `${empty.length} link(s) without a name (text, image alt, aria-label, aria-labelledby, svg title or title): ${ex(empty)}`);
   if (generic.length) F('warn', 'generic-anchor', `${generic.length} link(s) with generic text: ${ex(generic)}`);
 
   // Structured data
@@ -643,9 +766,11 @@ function checkPage(pg, ctx) {
   for (const [s, c, d] of out) F(s, c, d);
 
   // Consistency: structured data claims must be visible
-  const visNorm = ` ${norm(p.visible)} `;
-  const visLower = p.visible.toLowerCase();
-  const nums = visibleNumbers(p.visible);
+  const visNorms = p.readings.map((t) => ` ${norm(t)} `);
+  const visLowers = p.readings.map((t) => t.toLowerCase());
+  const nums = new Set(p.readings.flatMap((t) => [...visibleNumbers(t)]));
+  const labelsNorm = ` ${norm(p.labels)} `;
+  const seen = (v) => visNorms.some((t) => textVisible(v, t));
   const invisible = (what, value) => F('error', 'jsonld-not-visible', `${what} not found in visible text: "${short(textOf(value), 70)}"`);
   const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null);
   for (const { node } of top) {
@@ -654,24 +779,25 @@ function checkPage(pg, ctx) {
     if (key === 'FAQPage') {
       for (const q of g('mainEntity')) {
         const qn = str(deref(q)?.name);
-        if (qn && !textVisible(qn, visNorm)) invisible('FAQ question', qn);
-        for (const a of getPath(q, 'acceptedAnswer.text', deref).map(str).filter(Boolean)) if (!textVisible(a, visNorm)) invisible('FAQ answer', a);
+        if (qn && !seen(qn)) invisible('FAQ question', qn);
+        for (const a of getPath(q, 'acceptedAnswer.text', deref).map(str).filter(Boolean)) if (!seen(a)) invisible('FAQ answer', a);
       }
     }
     if (key === 'Product') {
-      for (const n of g('name').map(str).filter(Boolean)) if (!textVisible(n, visNorm)) invisible('product name', n);
+      for (const n of g('name').map(str).filter(Boolean)) if (!seen(n)) invisible('product name', n);
       for (const pr of [...g('offers.price'), ...g('offers.lowPrice'), ...g('offers.priceSpecification.price')].map(str).filter(Boolean)) if (!numVisible(pr, nums)) invisible('product price', pr);
     }
     if (key === 'Product' || key === 'LocalBusiness' || key === 'Organization') {
       for (const r of g('aggregateRating.ratingValue').map(str).filter(Boolean)) if (!numVisible(r, nums)) invisible('aggregateRating ratingValue', r);
       for (const r of [...g('aggregateRating.reviewCount'), ...g('aggregateRating.ratingCount')].map(str).filter(Boolean)) if (!numVisible(r, nums)) invisible('aggregateRating count', r);
     }
-    if (key === 'Event') for (const d of g('startDate').map(str).filter(Boolean)) if (!dateVisible(d, visLower)) invisible('event startDate', d);
-    if (key === 'JobPosting') for (const t of g('title').map(str).filter(Boolean)) if (!textVisible(t, visNorm)) invisible('job title', t);
+    if (key === 'Event') for (const d of g('startDate').map(str).filter(Boolean)) if (!visLowers.some((t) => dateVisible(d, t, p.lang))) invisible('event startDate', d);
+    if (key === 'JobPosting') for (const t of g('title').map(str).filter(Boolean)) if (!seen(t)) invisible('job title', t);
     if (key === 'BreadcrumbList') {
       for (const it of g('itemListElement')) {
         const n = str(deref(it)?.name) ?? str(getPath(it, 'item.name', deref)[0]);
-        if (n && !textVisible(n, visNorm)) invisible('breadcrumb name', n);
+        // An entry that is an icon (the house for the start page) is named by its aria-label or alt text.
+        if (n && !seen(n) && !textVisible(n, labelsNorm)) invisible('breadcrumb name', n);
       }
     }
   }
@@ -742,8 +868,17 @@ function checkAcross(pages) {
     if (unchecked.length) pg.findings.push({ url: pg.url, check: 'hreflang-unchecked', severity: 'info', detail: `${unchecked.length} alternate(s) not in this run, return links not verified: ${unchecked.slice(0, EXAMPLES).join(', ')}` });
     const c = pg.parsed.canonicals[0]?.href;
     if (c && urlKey(c) !== urlKey(pg.finalUrl)) {
-      const target = pages.find((x) => urlKey(x.url) === urlKey(c) || urlKey(x.finalUrl) === urlKey(c));
-      if (target && (target.status !== 200 || target.noindex || target.chain.length)) pg.findings.push({ url: pg.url, check: 'canonical-target', severity: 'error', detail: `canonical target ${c} is ${target.status !== 200 ? `HTTP ${target.status || target.error}` : target.chain.length ? 'a redirect' : 'noindex'}` });
+      // The target is the page that was asked for under this URL. Only where the run has none, a page that a redirect
+      // led to this URL stands in: it shows what the target answers, and the redirect is its own, not the target's.
+      const own = pages.find((x) => urlKey(x.url) === urlKey(c));
+      const target = own || pages.find((x) => x.chain.length && urlKey(x.finalUrl) === urlKey(c));
+      const state = !target ? null
+        : own && own.chain.length ? `redirects to ${own.finalUrl}`
+          : target.robotsDisallow ? `is blocked by robots.txt (${target.robotsDisallow})`
+            : target.error ? `could not be loaded (${target.error})`
+              : target.status !== 200 ? `answers HTTP ${target.status}`
+                : target.noindex ? 'is noindex' : null;
+      if (state) pg.findings.push({ url: pg.url, check: 'canonical-target', severity: 'error', detail: `canonical target ${c} ${state}` });
     }
   }
 }
@@ -841,10 +976,13 @@ async function main() {
   };
 
   const md = report(json, true);
+  // --out names the folder and the run writes into it, also over an older report. The default folder is a new one:
+  // <date>-<page>-seo for one URL on the command line, <date>-seo for several and for an inventory.
+  const onePage = args.urls.length === 1 && !args.inventory ? `${slugFor(args.urls[0])}-` : '';
   let outDir = args.out;
-  if (outDir === undefined) outDir = data ? path.join(data, 'reports', `${localDate()}-seo`) : null;
+  if (outDir === undefined) outDir = data ? freshFolder(path.join(data, 'reports', `${localDate()}-${onePage}seo`)) : null;
+  else if (outDir) fs.mkdirSync(outDir, { recursive: true });
   if (outDir) {
-    fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, 'report.md'), md);
     fs.writeFileSync(path.join(outDir, 'seo-check.json'), `${JSON.stringify({ ...json, outDir }, null, 2)}\n`);
   }
@@ -895,7 +1033,8 @@ function report(json, markdown) {
   return `${L.join('\n')}\n`;
 }
 
-// A reader that closes early (| head) is not an error; the write callbacks above still end the run.
-for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
+// A reader that closes early (| head) is not an error; the write callbacks above still end the run. The write then
+// fails with EPIPE, on macOS at times with ENOTCONN or ECONNRESET, because the pipe to another process is a socket there.
+for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (!['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(e.code)) throw e; });
 
 await main();

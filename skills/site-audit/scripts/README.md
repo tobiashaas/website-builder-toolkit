@@ -196,9 +196,22 @@ The linter builds three views of each file and runs each rule only on the view i
 
 Markdown, plain text, HTML, Vue, Svelte, PHP and JSON files are checked at any line length. In CSS and script files a line longer than 2000 characters counts as minified or generated code: the line is skipped and reported as `file/minified-skipped` (info) with its line number and length. When more than a fifth of the lines are that long, or the file is named `*.min.*`, the whole file is skipped with one such finding. Positions are always line and column of the file on disk.
 
-Copy rules switch their word lists with the language: German files get the German hype words and stock phrases, English files the English ones.
+Three rules read markup and scripts as they are written, with comments blanked first: a setting that a comment or a sentence names is not set.
 
-In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet. A mark opens or closes such a span only with a non-space character on its inner side and no letter or digit on its outer side, and `**…**` is read before `*…*`: two bold labels on one line, a gender star or an inch mark (`24"`) do not turn the text between them into a mention. `brand/*` rules have no such exemption. Neither has a file inside a `website-builder/copy/` folder, where `site-copy` saves copy: there a line in quotes or in bold is copy.
+- `a11y/zoom-disabled` counts on the viewport meta tag, and in a script on a line that reads like its content (`width=device-width` or `initial-scale=`).
+- `perf/google-fonts` counts where the host starts a URL in an attribute or a string (`href="https://fonts.googleapis.com/…"`), and in CSS.
+- `design/scroll-reveal` reads attributes such as `data-aos` in markup and script files. In Markdown they count only in the code blocks that `--md-code` asks for, in plain text never.
+
+`a11y/outline-none` reports a rule that takes the outline away (`outline: none` or `0`, `outline-style: none`, `outline-width: 0`, `outline-color: transparent`) when no focus style stands in for it. A focus style is an outline, a `box-shadow`, a border or a `text-decoration` with a value that draws something: `box-shadow: none` and `border: 0` are a second removal, and an outline in `transparent` shows in forced colors only.
+
+- It stands in the same rule, when that is a `:focus` rule, or in another `:focus`, `:focus-visible` or `:focus-within` rule of the file.
+- For a link or a form control (`a`, `button`, `input`, `select`, `textarea`, `summary`) the other rule has to be for the same elements: for every element (`:focus-visible { … }`), or with a type, a class, an id or an attribute in common. `.btn` and `.btn--primary` count as one family. The finding then names the selector and says that the focus styles of the file are for other selectors.
+- For a class or an id alone the linter cannot say what the element is. Any focus style in the file is taken as its replacement.
+- Not reported: `:focus:not(:focus-visible)`, where the browser shows no focus ring anyway; an element that only a script can focus (`[tabindex="-1"]`, `main:focus`, `h1:focus`); `:hover` and `:active` without `:focus`.
+
+Copy rules switch their word lists with the language: German files get the German hype words and stock phrases, English files the English ones. A word that is hype in one sentence and a plain fact in another is a warning (`copy/soft-hype-word`), not an error: `seamless`, `unlock`, `cutting edge` without the hyphen, `nahtlos`, `optimal`. "Seamless gutters" and "die optimale Lagertemperatur" are facts. `copy/placeholder-content` reads `Acme` as a name when it is written that way, and in any case with a company form (`ACME Corp`). `ACME` alone in capitals is the certificate protocol.
+
+In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet. For such a list the words of `copy/hype-word` and `copy/soft-hype-word` count together, also when one of the two rules is switched off. A mark opens or closes such a span only with a non-space character on its inner side and no letter or digit on its outer side, and `**…**` is read before `*…*`: two bold labels on one line, a gender star or an inch mark (`24"`) do not turn the text between them into a mention. `brand/*` rules have no such exemption. Neither has a file inside a `website-builder/copy/` folder, where `site-copy` saves copy: there a line in quotes or in bold is copy.
 
 `copy/marked-placeholder` holds in quotes and emphasis too, and finds a placeholder that a formatter wrapped over several lines. One that is never closed, and one in inline code or a code fence, is not reported.
 
@@ -230,7 +243,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `perf/lazy-high-priority` | error | core | Image with both loading="lazy" and fetchpriority="high". | The largest image of the first viewport gets fetchpriority="high" and no lazy loading; images further down get loading="lazy" and no fetchpriority. |
 | `perf/google-fonts` | warn | core | Fonts loaded from Google servers (fonts.googleapis.com, fonts.gstatic.com). | Host the font files on the site itself (woff2, @font-face). That saves the connections to two other servers before text can render, and the font can be preloaded. |
 | `copy/hype-word` | error | core | Hype word. | Say what the product does, concretely: the task, the number, the result. |
-| `copy/soft-hype-word` | warn | core | Inflated word that usually hides a missing specific. | Replace with the concrete claim (what changes, for whom, by how much) or delete. |
+| `copy/soft-hype-word` | warn | core | Inflated word that usually hides a missing specific. | Replace with the concrete claim (what changes, for whom, by how much) or delete. A word that is meant literally stays ("seamless gutters"). |
 | `copy/ai-phrase` | warn | core | Stock phrase typical of generated copy. | Start with the reader's situation or the concrete offer; cut the throat-clearing. |
 | `copy/staccato-slogan` | warn | core | Slogan made of clipped sentences ("Plan better. Plan faster. Plan together."). | One sentence that says what the reader gets, with a reason or a number. |
 | `copy/numbered-label` | warn | core | Numbered labels ("01 / Service", "02 · Delivery") on content that has no order. | Drop the numbers. Keep them only where the reader does the steps in that order. |

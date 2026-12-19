@@ -1,3 +1,4 @@
+<!-- last-reviewed: 2026-12-19 -->
 # English copy: tells and conventions
 
 Load this when the copy is English. The brand profile decides voice and banned words; this file lists what currently reads as generated. What reads as generated keeps shifting, so treat the list as a floor and check recent discussion of AI writing tells when in doubt. Lint: `node <skills>/site-audit/scripts/slop-lint.mjs <paths> --lang en` (`<skills>`: the folder that holds the skill folders).
@@ -6,7 +7,7 @@ Load this when the copy is English. The brand profile decides voice and banned w
 
 | Tell | Fix |
 | --- | --- |
-| supercharge, unlock, elevate, empower, leverage, seamless, robust, cutting-edge, world-class, game-changer, next-level | say what the thing does, with a number if there is one |
+| supercharge, unlock, elevate, empower, leverage, seamless, robust, cutting-edge, world-class, game-changer, next-level | say what the thing does, with a number if there is one; a word that is meant literally stays ("seamless gutters") |
 | "In today's fast-paced world…" | start with the fact |
 | "It's not just X, it's Y", "X isn't a feature. It's a promise." | state the claim once; contrast only when the contrast is the information |
 | "Whether you're a … or a …" | name the reader you actually serve |

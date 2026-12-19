@@ -1,0 +1,8 @@
+/* Removals of the outline that come with a replacement for the same elements. */
+.field:focus { outline: none; border-color: #1e4d3a; box-shadow: 0 0 0 3px #1e4d3a; }
+.search input { outline: none; }
+.search:focus-within { box-shadow: 0 0 0 2px #1e4d3a; }
+button { outline: none; }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.tab { outline: 0; }
+.tab--current:focus-visible { box-shadow: inset 0 -3px 0 currentColor; }

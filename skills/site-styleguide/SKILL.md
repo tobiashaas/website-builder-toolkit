@@ -4,7 +4,7 @@ description: "Build, check or update the styleguide of an Automatic.css project 
 license: CC-BY-4.0
 ---
 
-<!-- last-reviewed: 2026-11-13 -->
+<!-- last-reviewed: 2026-12-19 -->
 # Styleguide for Automatic.css projects
 
 **Use this if** the project loads Automatic.css and needs its design decisions written down so that they can be entered in the ACSS dashboard. A styleguide here has one job: someone types its values into the dashboard. It therefore uses the dashboard's names and inputs, never the names of the design file or of an earlier project. Token rules are in `site-acss`; this skill is the order of work.
@@ -83,7 +83,7 @@ The worksheet, the design-tool artboard, the design tokens and the dashboard mus
 - Change design tokens by value, and tell the user first when a change reaches every page of the file.
 - Search the styleguide artboard for copy that names the old value, not only for styles.
 - Look for text that fell back to a system font. Design tools can drop a font they cannot load without a warning; such text is bound to no token and ignores every later change.
-- Bring the values into the dashboard: `acss-dashboard.md` in this skill.
+- Bring the values into the dashboard: `acss-dashboard.md` in this skill. That changes a live site: the user says yes first, and all settings are backed up before the write.
 
 ## 7. Check before you say it matches
 

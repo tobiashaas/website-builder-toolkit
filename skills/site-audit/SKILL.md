@@ -4,6 +4,7 @@ description: "Find what makes a page, screen or text read as AI-generated or off
 license: CC-BY-4.0
 ---
 
+<!-- last-reviewed: 2026-12-19 -->
 # Audit
 
 Finds problems; does not fix them. Fixing is `site-design` (design) and `site-copy` (text), after `site-direction` is confirmed.
@@ -33,7 +34,7 @@ Finds problems; does not fix them. Fixing is `site-design` (design) and `site-co
 
 ## Where it goes
 
-Save findings as `website-builder/audits/<YYYY-MM-DD>-<page>.md` and the screenshots in `website-builder/screenshots/<YYYY-MM-DD>-<page>/` (create the folder if it is missing).
+Save findings as `website-builder/audits/<YYYY-MM-DD>-<page>.md` and the screenshots in `website-builder/screenshots/<YYYY-MM-DD>-<page>/` (create the folder if it is missing). A file with that name is not replaced: the second audit of the page on a day ends in `-02`.
 
 ## Prohibitions
 

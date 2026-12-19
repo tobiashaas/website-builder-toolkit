@@ -18,9 +18,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'render-check.mjs');
 const fixtures = path.join(here, 'fixtures');
 
-function run(args, cwd = here) {
+function run(args, cwd = here, env = {}) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [cli, ...args], { cwd });
+    const p = spawn(process.execPath, [cli, ...args], { cwd, env: { ...process.env, ...env } });
     let stdout = '', stderr = '';
     p.stdout.on('data', (d) => { stdout += d; });
     p.stderr.on('data', (d) => { stderr += d; });
@@ -35,11 +35,13 @@ function run(args, cwd = here) {
 // The same run, but alone: it is its own process group and gets its own, empty temp folder (TMPDIR), so what it leaves
 // behind can be counted. A run that does not end is killed after `limit` ms, by the id of the child started here,
 // together with what that child started. Nothing else is ever killed.
-function runAlone(args, { limit = 60000, onStart } = {}) {
+function runAlone(args, { limit = 60000, onStart, cwd = here } = {}) {
   return new Promise((resolve) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
     const group = process.platform !== 'win32';
-    const p = spawn(process.execPath, [cli, ...args], { cwd: here, detached: group, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } });
+    // MAC_CHROMIUM_TMPDIR: on macOS Chrome takes its temp folder from there and not from TMPDIR. Without it, what Chrome
+    // leaves behind is not in the folder that is counted here.
+    const p = spawn(process.execPath, [cli, ...args], { cwd, detached: group, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, MAC_CHROMIUM_TMPDIR: tmp } });
     const killAll = () => { try { if (group) process.kill(-p.pid, 'SIGKILL'); else p.kill('SIGKILL'); } catch {} };
     let stdout = '', stderr = '', killed = false;
     p.stdout.on('data', (d) => { stdout += d; });
@@ -76,11 +78,22 @@ const oneLine = (r) => r.stderr.split('\n').filter((l) => l.startsWith('render-c
 // ---------------- usage errors (no Chrome needed) ----------------
 const usageNoUrl = await run([]);
 test('no URL: exit 2', () => assert(usageNoUrl.status === 2 && /no URL/.test(usageNoUrl.stderr), `status ${usageNoUrl.status}, ${usageNoUrl.stderr}`));
+const usageFtp = await run(['ftp://example.org/']);
+test('non-http URL: exit 2, named in the error line', () => assert(usageFtp.status === 2 && /not an http\(s\) URL: ftp:\/\/example\.org\//.test(usageFtp.stderr), `status ${usageFtp.status}, ${usageFtp.stderr.split('\n')[0]}`));
+for (const bad of ['ftp://demo:s3cret@example.com/x', 'https://demo:s3cret@example.com:99999/', 'demo:s3cret@example.com', 'https://demo:s3/cret@example.com/']) {
+  const turned = await run([bad]);
+  test(`turned-down address with a login is not echoed back: ${bad.replace('s3', 'x')}`, () => {
+    assert(turned.status === 2 && /not an http\(s\) URL/.test(turned.stderr), `status ${turned.status}, ${turned.stderr.split('\n')[0]}`);
+    assert(!/s3|cret/.test(turned.stdout + turned.stderr), `the password is in the output: ${turned.stderr.split('\n')[0]}`);
+  });
+}
 const usageLevel = await run(['http://localhost/', '--level', 'x']);
 test('bad --level: exit 2', () => assert(usageLevel.status === 2, `status ${usageLevel.status}`));
 const usageWidths = await run(['http://localhost/', '--widths', '390,abc']);
 test('bad --widths: exit 2', () => assert(usageWidths.status === 2, `status ${usageWidths.status}`));
 const usageTimeout = await run(['http://localhost/', '--timeout', '0']);
+const usageScheme = await run(['http://localhost/', '--color-scheme', 'sepia']);
+test('bad --color-scheme: exit 2', () => assert(usageScheme.status === 2 && /--color-scheme is light or dark/.test(usageScheme.stderr), `status ${usageScheme.status}, ${usageScheme.stderr}`));
 test('bad --timeout: exit 2', () => assert(usageTimeout.status === 2 && /--timeout takes seconds/.test(usageTimeout.stderr), `status ${usageTimeout.status}, ${usageTimeout.stderr}`));
 
 // ---------------- fixture server ----------------
@@ -175,6 +188,66 @@ test('gradient: dark blue button and a 2 px line are not reported', () => assert
 test('fluid type: one finding for both widths', () => assert(String(gradHit(/Orange/)[0]?.alsoAt) === '1280', JSON.stringify(gradHit(/Orange/))));
 test('target-size: same selector is one line with the count', () => { const t = find(grad, (f) => f.check === 'target-size' && /a\.tiny/.test(f.selector)); assert(t.length === 1 && /^3 elements, smallest/.test(t[0].detail), JSON.stringify(t)); });
 test('smooth scrolling: lazy image at the end is loaded', () => assert(served.includes('lazy.svg'), 'lazy image never requested'));
+
+// Contrast where styles cannot say what is drawn: the colors are read from the rendered pixels.
+const px = await run([`${base}/contrast-pixels.html`, '--widths', '1280', ...common]);
+const pxHit = (severity, re) => find(px, (f) => f.check === 'contrast' && f.severity === severity && re.test(f.detail));
+const pxAll = () => JSON.stringify(find(px, (f) => f.check === 'contrast').map((f) => [f.severity, f.detail]));
+test('pixels: text on a panel that ::before draws is measured against the panel', () => {
+  none(px, (f) => f.check === 'contrast' && /"Light text on a pseudo-element panel"/.test(f.detail), 'light text on the dark panel flagged');
+  const low = pxHit('error', /"Dark text on a pseudo-element panel"/);
+  assert(low.length === 1 && low[0].measured === 'pixels' && low[0].fg === '#2b3a48' && low[0].bg === '#16202a' && Math.abs(low[0].ratio - 1.41) < 0.03 && /::before is drawn here/.test(low[0].detail), pxAll());
+});
+test('pixels: an image on a pseudo-element and an svg shape behind the text are measured', () => {
+  none(px, (f) => f.check === 'contrast' && /"Light text on a dark (pseudo-element image|shape)"/.test(f.detail), 'light text on a dark image or shape flagged');
+  const pale = pxHit('error', /"Light text on a pale (pseudo-element image|shape)"/);
+  assert(pale.length === 2 && pale.every((f) => f.measured === 'pixels' && f.bg === '#dddddd'), pxAll());
+});
+test('pixels: text that runs off its panel is a manual finding with the share that fails', () => {
+  assert(pxHit('manual', /^the background changes behind "Light text that starts on a narrow panel.*: \d+ % of the text is below 4\.5:1, lowest 1\.00:1/).length === 1, pxAll());
+  assert(!pxHit('error', /Light text that starts/).length, pxAll());
+});
+test('pixels: an overlay that ::after draws over the text counts', () => {
+  const veil = pxHit('error', /"Light text under a veil"/);
+  assert(veil.length === 1 && veil[0].measured === 'pixels' && Math.abs(veil[0].ratio - 2.85) < 0.05, pxAll());
+});
+test('pixels: opacity on the text or an ancestor and a filter are in the measured colors', () => {
+  const faded = pxHit('error', /"(Faded text|Text in a faded group)".*opacity on the text or an ancestor/);
+  assert(faded.length === 2 && faded.every((f) => f.measured === 'pixels' && f.ratio > 1.9 && f.ratio < 2.3 && f.bg === '#ffffff'), pxAll());
+  const dim = pxHit('error', /"Text in a dimmed box".*a filter on the text or an ancestor/);
+  assert(dim.length === 1 && dim[0].ratio > 2.7 && dim[0].ratio < 3, pxAll());
+});
+test('pixels: opacity that leaves enough contrast and a blend mode that darkens the text are not reported', () => none(px, (f) => f.check === 'contrast' && /"(Muted|Blended) text"/.test(f.detail), 'readable text flagged'));
+test('contrast: the text fill color is the color that is measured', () => {
+  const fill = pxHit('error', /"Text with a pale fill"/);
+  assert(fill.length === 1 && fill[0].fg === '#eeeeee' && fill[0].bg === '#ffffff' && !fill[0].measured, pxAll());
+});
+test('contrast: inactive controls are not measured', () => none(px, (f) => f.check === 'contrast' && /Inactive (button|link)/.test(f.detail), 'inactive control flagged'));
+test('pixels: text that is clipped, covered or over a moving panel is a manual finding, never a ratio', () => {
+  assert(pxHit('manual', /^1 text element\(s\) do not reach the screen where they are, first "Text in a shut box"/).length === 1, pxAll());
+  assert(pxHit('manual', /not measured \(something else is drawn over the text at this spot\), first "Text under a lid"/).length === 1, pxAll());
+  assert(pxHit('manual', /not measured \(what lies behind the text moves\), first "Light text on a moving panel"/).length === 1, pxAll());
+  assert(!pxHit('error', /Text in a shut box|Text under a lid|Light text on a moving panel/).length, pxAll());
+});
+// The background of body is drawn by the root, under a layer with a negative z-index.
+const rootBg = await run([`${base}/contrast-root.html`, '--widths', '1280', ...common]);
+test('contrast: a fixed layer above the page background is what the text is measured against', () => {
+  none(rootBg, (f) => f.check === 'contrast' && /"Light (heading|text) over a fixed backdrop"/.test(f.detail), 'light text over the dark layer flagged');
+  has(rootBg, (f) => f.check === 'contrast' && f.severity === 'error' && /"Low text over a fixed backdrop"/.test(f.detail) && f.bg === '#16202a', 'low text over the dark layer missing');
+});
+// The color scheme is set by the run, not by the machine it runs on.
+const scheme = await run([`${base}/contrast-scheme.html`, '--widths', '1280', ...common]);
+const schemeDark = await run([`${base}/contrast-scheme.html`, '--widths', '1280', '--color-scheme', 'dark', ...common]);
+test('color scheme: light is measured unless the run asks for dark', () => {
+  assert(scheme.json?.colorScheme === 'light', `colorScheme ${scheme.json?.colorScheme}`);
+  has(scheme, (f) => f.check === 'contrast' && f.severity === 'error' && /"Hint that is too pale/.test(f.detail) && f.bg === '#ffffff', 'pale hint on white missing');
+  none(scheme, (f) => f.check === 'contrast' && /"Note that is too dark/.test(f.detail), 'note flagged in the light scheme');
+});
+test('--color-scheme dark: the dark variant is measured', () => {
+  assert(schemeDark.json?.colorScheme === 'dark', `colorScheme ${schemeDark.json?.colorScheme}`);
+  has(schemeDark, (f) => f.check === 'contrast' && f.severity === 'error' && /"Note that is too dark/.test(f.detail) && f.bg === '#111111', 'dark note on the dark page missing');
+  none(schemeDark, (f) => f.check === 'contrast' && /"Hint that is too pale/.test(f.detail), 'hint flagged in the dark scheme');
+});
 const blocked = await run([`${base}/blocked.html`, '--widths', '390', ...common]);
 test('status 403: reported, nothing else measured', () => assert(blocked.status === 1 && find(blocked, (f) => f.check === 'load' && /HTTP 403/.test(f.detail)).length === 1 && blocked.json.findings.every((f) => f.check === 'load'), JSON.stringify(blocked.json?.findings)));
 
@@ -259,6 +332,28 @@ test('css-edge: nested rules are judged with their resolved selector', () => {
   assert(edgeCss.some((f) => f.selector.endsWith('› :is(.card) .card__text') && /^color:/.test(f.detail)), `nested color missing: ${JSON.stringify(edgeCss.map((f) => [f.selector, f.detail.slice(0, 30)]))}`);
   assert(!edgeCss.some((f) => /card__title/.test(f.selector)), 'nested declarations with an effect flagged');
   assert(!edgeCss.some((f) => /card__text/.test(f.selector) && /^margin:/.test(f.detail)), 'nested margin flagged');
+});
+
+// A declaration that is the start state of something a script changes later has an effect, although it has none any
+// more once the page was scrolled through.
+const cssReveal = await run([`${base}/css-reveal.html`, '--widths', '390,1280', '--css-effect', ...common]);
+const cssList = (r) => JSON.stringify(find(r, (f) => f.check === 'css-no-effect').map((f) => [f.selector, f.detail.slice(0, 40)]));
+test('css-effect: the start state of a reveal is not reported, whether the class comes on scroll, on load, on body or in two steps', () => {
+  none(cssReveal, (f) => f.check === 'css-no-effect' && /› \.reveal$/.test(f.selector) && /^(opacity|transform):/.test(f.detail), 'start state of the scroll reveal flagged');
+  none(cssReveal, (f) => f.check === 'css-no-effect' && /› \.js \.intro$/.test(f.selector), 'start state behind html.js flagged');
+  none(cssReveal, (f) => f.check === 'css-no-effect' && /› \.note$/.test(f.selector), 'start state behind body.ready flagged');
+  none(cssReveal, (f) => f.check === 'css-no-effect' && /› \.step\.is-armed$/.test(f.selector), 'start state that a script armed before the scroll flagged');
+});
+test('css-effect: a declaration that never did anything on these elements is still reported', () => {
+  const hit = find(cssReveal, noEffect('display', '.reveal'));
+  assert(hit.length === 1 && String(hit[0].alsoAt) === '1280' && /the 2 matched/.test(hit[0].detail), cssList(cssReveal));
+  assert(cssReveal.json.cssEffect.noEffect === 1 && cssReveal.json.cssEffect.unmatched === 0, JSON.stringify(cssReveal.json.cssEffect));
+});
+// Computed values are compared, not the pixels they come to at the tested widths.
+const cssComputed = await run([`${base}/css-computed.html`, '--widths', '390,1440', '--css-effect', ...common]);
+test('css-effect: margin auto and height auto are not reported where they come to the same pixels', () => {
+  none(cssComputed, (f) => f.check === 'css-no-effect' && /^(margin|height|max-width):/.test(f.detail), 'auto value flagged');
+  assert(find(cssComputed, noEffect('display', '.wrap')).length === 1 && cssComputed.json.cssEffect.noEffect === 1, cssList(cssComputed));
 });
 
 // Style position: measured on the render against a direction file.
@@ -354,7 +449,8 @@ else {
   test('dead browser: one line on stderr and exit 2, never exit 0 without output', () => {
     assert(!dead.killed, 'still running after 60 s');
     assert(dead.status === 2 && dead.stdout === '' && oneLine(dead) && /Chrome ended or closed the connection/.test(dead.stderr), `status ${dead.status}, stdout ${JSON.stringify(dead.stdout.slice(0, 100))}, stderr ${JSON.stringify(dead.stderr)}`);
-    assert(!dead.left.some((n) => n.startsWith('render-check-')), `profile folder left: ${dead.left}`);
+    // Neither the profile nor the folder Chrome keeps for the profile's socket: the browser was killed and could not tidy up.
+    assert(dead.left.length === 0, `left in the temp folder: ${dead.left}`);
   });
 }
 const term = posix ? await runAlone([`${base}/hang`, '--widths', '390', ...common], { onStart: (p) => { onHang = () => p.kill('SIGTERM'); } }) : null;
@@ -364,6 +460,19 @@ test('cleanup: the temp folder is empty after a normal run and after SIGTERM, an
   assert(term.signal === 'SIGTERM' && !term.killed && term.stdout === '' && term.stderr === '', `ended with status ${term.status}, signal ${term.signal}, stderr ${term.stderr}`);
   assert(term.left.length === 0 && !term.running, `after SIGTERM: ${term.left}${term.running ? ', a process is still running' : ''}`);
 });
+
+// The same signal inside a project: the run had made its report folder and wrote nothing into it. It is gone again,
+// so the next run of the page is not numbered -02 next to an empty folder.
+if (posix) {
+  const stopped = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
+  fs.mkdirSync(path.join(stopped, 'website-builder'));
+  const termIn = await runAlone([`${base}/hang`, '--widths', '390', '--wait', '200'], { cwd: stopped, onStart: (p) => { onHang = () => p.kill('SIGTERM'); } });
+  test('cleanup: a run ended by SIGTERM leaves no empty report folder', () => {
+    assert(termIn.signal === 'SIGTERM' && !termIn.killed, `ended with status ${termIn.status}, signal ${termIn.signal}, stderr ${termIn.stderr}`);
+    assert(fs.readdirSync(path.join(stopped, 'website-builder', 'reports')).length === 0, `reports: ${fs.readdirSync(path.join(stopped, 'website-builder', 'reports'))}`);
+  });
+  fs.rmSync(stopped, { recursive: true, force: true });
+}
 
 // Errors of the run itself are one line on stderr and exit 2, not a stack trace with the exit code for findings.
 const ops = fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-'));
@@ -379,7 +488,11 @@ fs.rmSync(ops, { recursive: true, force: true });
 const proj = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-check-test-')));
 fs.mkdirSync(path.join(proj, 'website-builder'));
 const clean = await run([`${base}/clean.html`, '--widths', '390,1440', '--wait', '200']); // text format, default --out
-const outDir = path.join(proj, 'website-builder', 'reports', `${new Date().toISOString().slice(0, 10)}-127-0-0-1-clean-render`);
+// The date of a folder is the local date. dateIn gives the date of today in a time zone.
+const dateIn = (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const localToday = dateIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
+const reports = path.join(proj, 'website-builder', 'reports');
+const outDir = path.join(reports, `${localToday}-127-0-0-1-clean-render`);
 const cleanInProj = await run([`${base}/clean.html`, '--widths', '390,1440', '--wait', '200', '--format', 'json'], proj);
 test('clean: exit 0, no errors, warnings or manual checks', () => {
   assert(cleanInProj.status === 0, `status ${cleanInProj.status} ${cleanInProj.stderr}`);
@@ -389,13 +502,66 @@ test('clean: report.md and screenshots in website-builder/reports/<date>-<slug>-
   assert(cleanInProj.json.outDir === outDir, `outDir ${cleanInProj.json.outDir}`);
   for (const f of ['report.md', '390.png', '1440.png']) assert(fs.existsSync(path.join(outDir, f)), `${f} missing`);
   const md = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
-  assert(/^# Render check: /.test(md) && /No findings\./.test(md), 'report.md content');
+  assert(/^# Render check: /.test(md) && /No findings\./.test(md) && /^- Color scheme: light /m.test(md), 'report.md content');
   const png = fs.readFileSync(path.join(outDir, '390.png'));
   assert(png.readUInt32BE(16) === 390, `390.png is ${png.readUInt32BE(16)} px wide`);
+});
+// A second run of the same page on the same day: its own folder, and the first one as it was.
+const firstReport = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
+const again = await run([`${base}/clean.html`, '--widths', '320', '--wait', '200', '--reduced-motion', '--format', 'json'], proj);
+test('report folder: a second run of the page on that day writes <name>-02 and leaves the first report alone', () => {
+  assert(again.status === 0 && again.json.outDir === `${outDir}-02`, `status ${again.status}, outDir ${again.json && again.json.outDir}`);
+  assert(fs.readdirSync(`${outDir}-02`).sort().join() === '320.png,report.md', `second folder: ${fs.readdirSync(`${outDir}-02`)}`);
+  assert(fs.readdirSync(outDir).sort().join() === '1440.png,390.png,report.md', `first folder: ${fs.readdirSync(outDir)}`);
+  assert(fs.readFileSync(path.join(outDir, 'report.md'), 'utf8') === firstReport, 'the first report was changed');
+});
+// With --out the folder is the user's choice: the run writes into it, also a second time.
+const named = path.join(proj, 'named');
+const namedOne = await run([`${base}/clean.html`, '--widths', '390', '--wait', '200', '--format', 'json', '--out', named], proj);
+const namedTwo = await run([`${base}/clean.html`, '--widths', '390', '--wait', '200', '--format', 'json', '--out', named], proj);
+test('report folder: --out writes into the named folder every time', () => {
+  assert(namedOne.json.outDir === named && namedTwo.json.outDir === named, `${namedOne.json.outDir} ${namedTwo.json.outDir}`);
+  assert(!fs.existsSync(`${named}-02`) && fs.readdirSync(named).sort().join() === '390.png,report.md', `${fs.readdirSync(proj)}`);
+});
+// A run that ends before it wrote a file leaves no empty folder, and takes no number from the next run.
+const before = fs.readdirSync(reports).sort().join();
+const noChrome = await run([`${base}/clean.html`, '--widths', '390', '--chrome', path.join(proj, 'website-builder')], proj);
+test('report folder: a run that fails before the first file leaves no folder behind', () => {
+  assert(noChrome.status === 2, `status ${noChrome.status} ${noChrome.stderr}`);
+  assert(fs.readdirSync(reports).sort().join() === before, `reports: ${fs.readdirSync(reports)}`);
+});
+// The date in the name is the date where the user is. A zone is picked in which that is not the UTC date right now.
+const zone = new Date().getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
+const farAway = await run([`${base}/clean.html`, '--widths', '390', '--wait', '200', '--format', 'json'], proj, { TZ: zone });
+test('report folder: the date in the name is the local date, not the UTC date', () => {
+  assert(dateIn(zone) !== new Date().toISOString().slice(0, 10), `zone ${zone} has the UTC date; the test proves nothing`);
+  assert(path.basename(farAway.json.outDir) === `${dateIn(zone)}-127-0-0-1-clean-render`, `outDir ${farAway.json.outDir}, expected date ${dateIn(zone)}`);
+  assert(new RegExp(`^- Date: ${dateIn(zone)}$`, 'm').test(fs.readFileSync(path.join(farAway.json.outDir, 'report.md'), 'utf8')), 'date in report.md');
+});
+// A user name and password in the address reach the browser, not the report. Chrome names every URL of such a page
+// with them: the redirect target, the failed request and the script of an error are checked too.
+const login = (p) => `${base.replace('://', '://demo:s3cret@')}${p}`;
+const withLogin = await run([login('/clean.html'), '--widths', '390', '--wait', '200', '--format', 'json'], proj);
+const withLoginText = await run([login('/clean.html'), '--widths', '390', '--wait', '200', '--no-out']);
+const withLoginMoved = await run([login('/moved'), '--widths', '390', '--wait', '200', '--format', 'json'], proj);
+const withLoginBad = await run([login('/bad.html'), '--widths', '390', '--wait', '200', '--no-out']);
+test('report: a user name and password in the URL are not printed or saved', () => {
+  assert(withLogin.status === 0 && withLogin.json.findings.length === 0, `status ${withLogin.status} ${withLogin.stderr} ${withLogin.stdout.slice(0, 300)}`);
+  assert(withLogin.json.url === `${base}/clean.html` && !withLogin.json.finalUrl, `url ${withLogin.json.url}, finalUrl ${withLogin.json.finalUrl}`);
+  const saved = (r) => fs.readFileSync(path.join(r.json.outDir, 'report.md'), 'utf8');
+  const all = [withLogin, withLoginText, withLoginMoved, withLoginBad].map((r) => r.stdout + r.stderr).join('') + saved(withLogin) + saved(withLoginMoved);
+  assert(!/s3cret|demo:|demo@/.test(all), `the login is in the output: ${all.match(/.{0,80}(?:s3cret|demo[:@]).{0,40}/)}`);
+  assert(withLoginText.status === 0 && withLoginText.stdout.startsWith(`render-check ${base}/clean.html\n`), withLoginText.stdout.slice(0, 200));
+  // The findings still name their URLs, without the login.
+  assert(withLoginMoved.json.finalUrl === `${base}/missing.html`, `finalUrl ${withLoginMoved.json.finalUrl}`);
+  assert(withLoginMoved.json.findings.some((f) => f.check === 'load' && f.detail.includes(`(redirected to ${base}/missing.html)`)), JSON.stringify(withLoginMoved.json.findings));
+  assert(saved(withLoginMoved).includes(`- Redirected to: ${base}/missing.html`), 'redirect line in report.md');
+  assert(withLoginBad.stdout.includes(`(${base}/missing.png)`) && withLoginBad.stdout.includes(`(${base}/bad.html`), withLoginBad.stdout.slice(0, 900));
 });
 test('clean: text format without data folder writes nothing and prints summary', () => {
   assert(clean.status === 0, `status ${clean.status} ${clean.stderr}`);
   assert(/390 px  no findings/.test(clean.stdout) && /render-check: 0 error\(s\), 0 warning\(s\), 0 manual check\(s\) at 2 width\(s\)/.test(clean.stdout), clean.stdout);
+  assert(/, color scheme light, /.test(clean.stdout), `no color scheme in the header: ${clean.stdout}`);
   assert(!/report and screenshots/.test(clean.stdout), 'wrote files without a data folder');
 });
 fs.rmSync(proj, { recursive: true, force: true });
