@@ -8,12 +8,20 @@ license: CC-BY-4.0
 
 Finds problems; does not fix them. Fixing is `site-design` (design) and `site-copy` (text), after `site-direction` is confirmed.
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## Steps
 
 1. **Render at real size.** Screenshot what people will see, at the size they will see it: the short set of widths from `site-verify` (390 and 1440 px) at least, plus the social preview if it will be shared. Judge the image, not the code. For design-tool frames, export at real size (see `site-handoff`).
 2. **Lint.** `<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
    ```
-   node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand <brand.md> --direction <direction.md> --adapter acss|etch|bricks --lang de|en --format text
+   node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand <brand.md> --direction <direction.md> --adapter acss|tailwind|etch|bricks --lang de|en --format text
    ```
    Leave out flags that don't apply. Rules and options: `scripts/README.md`.
 3. **Walk the tell list** in [slop-signs.md](slop-signs.md) on the rendered result. Lint is the floor; most visual tells need eyes.

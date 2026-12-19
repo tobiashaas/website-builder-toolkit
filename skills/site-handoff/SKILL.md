@@ -10,6 +10,14 @@ The brand profile is the source; the design tool and the code are two renderings
 
 Composes with: `site-brand` (the profile), `site-direction` (confirmed before frames are drawn), `site-audit` and `site-design` (run on frames as on pages), `site-verify` (final check on the built page), and the stack skills `site-acss`, `site-etch`, `site-bricks` when they apply.
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## Prohibitions
 
 - Do not type a color, font size, spacing or radius into a frame or a stylesheet that is not a variable or token traced to the profile.

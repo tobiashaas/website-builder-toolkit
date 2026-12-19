@@ -34,7 +34,7 @@ The wizard looks at your project, asks one question at a time with a recommendat
 | `site-structure` | Inventory crawl, page types by intent, pillars and clusters, navigation, content model, redirects for relaunches |
 | `site-seo` | Search data before copy, titles and descriptions, structured data that matches the page, local SEO, indexing, AI search; ships `seo-check.mjs` |
 | `site-direction` | Direction, concept, style position and skeleton, confirmed before styling; variants for important pages |
-| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (62 rules) |
+| `site-audit` | Anti-slop check on the rendered result; ships `slop-lint` (63 rules) |
 | `site-design` | Subtract, then spacing, color, icons, copy, type, layout, details, one moment, motion, each checked |
 | `site-copy` | Copy in the brand's voice; German and English tells |
 | `site-polish` | States, the details people feel, motion, scored by a fresh reviewer |
@@ -70,8 +70,9 @@ Skills load by themselves when a task matches their description. To make it bind
 
 ```
 For a new site or page without website-builder/setup.md, ask me to start the site-wizard skill before you design anything.
+With website-builder/setup.md present, read it first and go on at the first open step under "Steps".
 Before building a form, navigation, dialog, custom widget or motion, read the site-accessibility skill.
-Before handing over a page, run the site-audit and site-verify skills, then the full check of site-accessibility, and report every checklist item as pass, fail or does not apply.
+Before handing over a page, run the site-audit and site-verify skills, then the full check of site-accessibility, and report every checklist item as pass, fail, does not apply or not tested.
 ```
 
 The first rule asks instead of telling the agent to load the skill: `site-wizard` is started by the user (in Claude Code the model cannot invoke it).

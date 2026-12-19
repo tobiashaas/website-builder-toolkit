@@ -8,8 +8,8 @@ It helps produce design and copy that fit one brand and don't read as generated.
 
 ## Start of every task
 
-1. **Setup.** Read `website-builder/setup.md` (in the project or its working folder): mode, brand, stack, language, pieces, out of scope. Missing and the scope is unclear: the user starts `site-wizard`. A single clear request (only copy, only an anti-slop check) can go straight to its skill.
-2. **Brand profile.** Read `website-builder/brand.md` unless the setup says `brand: none`. Missing: `site-brand` or ask. With no brand, use neutral tokens and mark all text as placeholders. Never invent brand values, copy or facts. If the profile names a `source_of_truth`, run the check against the source (`site-brand`, mode C) before relying on it.
+1. **Setup.** Read `website-builder/setup.md` (in the project or its working folder): mode, brand, stack, language, pieces, out of scope, and under "Steps" the skills of the mode in order. Go on at the first open step; tick a step when it is done and name the next. Missing and the scope is unclear: the user starts `site-wizard`. A single clear request (only copy, only an anti-slop check) can go straight to its skill.
+2. **Brand profile.** Read `website-builder/brand.md` unless the setup says `brand: none`. Missing: `site-brand` or ask. With no brand, use the neutral tokens (`skills/site-design/plain-css.md`); text that does not exist yet becomes a marked placeholder. Never invent brand values, copy or facts. If the profile names a `source_of_truth`, run the check against the source (`site-brand`, mode C) before relying on it.
 3. **Data folder.** Results go into `website-builder/` (see `site-wizard`). Create the folder and the needed subfolder if they don't exist yet.
 4. **Stack.** Load a stack skill only if the project uses that tool:
    - Automatic.css → `skills/site-acss`, docs <https://docs.automaticcss.com/>; for a styleguide or dashboard values also `skills/site-styleguide`
@@ -22,7 +22,7 @@ It helps produce design and copy that fit one brand and don't read as generated.
 
 - Do not invent facts, numbers, customers, reviews, response times or guarantees.
 - Do not use anything in the profile's `banned_words`, `banned_phrases` or `claims_never`.
-- Get the direction confirmed by the user before styling anything.
+- Get the direction confirmed by the user before styling anything but the rough drafts of variants.
 - Check after every pass (render and lint) before the next pass builds on it.
 - Do not call work done on your own judgment. Lint, render and measurement decide; scores come from a fresh reviewer.
 - Keep one page, section or carousel per session where possible; re-read the prohibitions of the skill in use before its final check.
@@ -34,12 +34,12 @@ It helps produce design and copy that fit one brand and don't read as generated.
 `<skills>` is the folder that holds the skill folders: `skills/` next to this file, or your agent's skill folder after an install. Run from the project root.
 
 ```
-node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand website-builder/brand.md --direction website-builder/direction/<page>.md --adapter acss|etch|bricks --lang de|en
+node <skills>/site-audit/scripts/slop-lint.mjs <paths> --brand website-builder/brand.md --direction website-builder/direction/<page>.md --adapter acss|tailwind|etch|bricks --lang de|en
 ```
 
 On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> --direction website-builder/direction/<page>.md --css-effect`.
 
-`--format json` for machine-readable output. Rules and options: `skills/site-audit/scripts/README.md`.
+`--format json` for machine-readable output. Rules and options: `skills/site-audit/scripts/README.md` for the linter, `skills/site-verify/scripts/README.md` for the rendered page.
 
 ## Layout
 
@@ -52,7 +52,7 @@ On the rendered page: `node <skills>/site-verify/scripts/render-check.mjs <url> 
 | `skills/site-direction/`, `site-audit/` (with slop-lint), `site-design/`, `site-polish/`, `site-handoff/` | design: direction, anti-slop check, passes, polish, design-tool handoff |
 | `skills/site-copy/` | copy and tone, `de.md`, `en.md` |
 | `skills/site-verify/` | evidence-based done check |
-| `skills/site-accessibility/` | WCAG 2.2 AA check, with `checklist.md` and `contrast.mjs` |
+| `skills/site-accessibility/` | WCAG 2.2 AA check, with `checklist.md` (all 55 criteria of level A and AA) and `contrast.mjs` |
 | `skills/site-acss/`, `site-etch/`, `site-bricks/` | optional stack skills; Etch and Bricks with `elements.md` |
 | `skills/site-styleguide/` | styleguide for Automatic.css projects, `acss-dashboard.md` (dashboard values and fonts) |
 | `GLOSSARY.md` | shared vocabulary |

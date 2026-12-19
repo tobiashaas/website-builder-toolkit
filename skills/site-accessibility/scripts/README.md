@@ -102,7 +102,7 @@ Exit codes: `0` every checked pair passes the required level, `1` at least one f
 node scripts/test/run.mjs
 ```
 
-Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color syntax, compositing, levels, suggestions, brand fixtures and auto-detection.
+Known pairs (`#000` on `#fff` 21:1, `#777` 4.48:1, `#767676` 4.54:1), color syntax, compositing, levels, suggestions, brand fixtures and auto-detection. One test reads `checklist.md` of the skill and fails when one of the 55 criteria of WCAG 2.2 level A and AA is in no item.
 
 ## Known limitations
 

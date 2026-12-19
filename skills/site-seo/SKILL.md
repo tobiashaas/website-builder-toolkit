@@ -8,11 +8,19 @@ license: CC-BY-4.0
 
 Composes with: `site-structure` (page types, one leading page per topic, inventory), `site-copy` (titles and descriptions are copy, in the brand's voice), `site-brand` (facts, locations, phone numbers), `site-verify` (before handing over). Reports go to `website-builder/reports/<date>-seo/` (create the folder if it is missing).
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## When it runs
 
 SEO runs at two moments, not one:
 
-1. **Before any copy:** step 1 (data), together with `site-structure`. Its result, the main term per page with its source, goes into `website-builder/structure.md`. `site-direction` and `site-copy` read it from there.
+1. **Before any copy:** step 1 (data), together with `site-structure`. Its result, the main term per page with its source, goes into `website-builder/structure.md`. `site-direction` and `site-copy` read it from there. If the file does not exist (modes `copy` and `seo` run without `site-structure`), create it from `template.md` in `site-structure` and fill in only the pages of this run.
 2. **After copy and design:** steps 2 to 6 and the check, before `site-verify`.
 
 If a title, H1 or description already exists when step 1 runs, check it against the data and list what has to change; do not keep it because it is already written.
@@ -49,8 +57,10 @@ Record the main term, secondary terms and the source of the numbers per page in 
 | Headings | a real outline (H2 sections, H3 inside them), no skipped levels, no headings used for styling |
 | URL | short, lowercase, words with hyphens, stable; changes only with a 301 (`site-structure`) |
 | Images | alt text that describes the content, file names with words, width and height set, modern formats |
-| Links | descriptive link text ("Prices for the inspection" rather than "here"); internal links follow `site-structure` (up, sideways, down) |
+| Links | descriptive link text ("Prices for the inspection" rather than "here"); internal links follow the levels of `site-structure`: up to the hub and the cluster leader, across to the siblings, down to the pages below |
 | Open Graph | title, description and an image for sharing |
+
+Titles, descriptions and Open Graph texts are copy. Write them with `site-copy` and keep them where the page's copy is kept (`website-builder/copy/<page>.md` when it is not in the project's files), each title with the date it went live.
 
 ## 3. Structured data
 
@@ -75,7 +85,7 @@ Check with the bundled script and with the search engine's own testing tool befo
 
 - Every page has one canonical URL; canonicals point to themselves unless a duplicate is consolidated.
 - The XML sitemap lists only indexable, 200-status, canonical URLs.
-- `noindex` for thin utility pages (internal search, thank-you pages), never for pages that should rank.
+- `noindex` for thin utility pages (internal search, thank-you pages), never for pages that should rank. A staging copy that is kept out of the index on purpose keeps its `noindex`: report it, do not remove it.
 - Multilingual sites: `hreflang` on every language version, reciprocal, with `x-default`.
 - Robots.txt blocks crawl waste, not pages you want indexed; it is not a privacy tool.
 
@@ -103,9 +113,13 @@ It checks titles, descriptions, H1 and headings, images, link text, JSON-LD synt
 - [ ] Every page: one main term with a source, unique title and description, one H1.
 - [ ] No two pages target the same term and intent.
 - [ ] Structured data valid, matching visible content and the brand profile's facts.
-- [ ] Name, address and phone identical on page, markup and map profiles.
+- [ ] Name, address and phone identical on page, markup and map profiles. `seo-check` compares only what the facts table of the profile holds: the line "Brand profile" of its report says how many phone numbers and streets it read. With none, nothing was compared.
 - [ ] Sitemap, canonicals, noindex and hreflang consistent.
-- [ ] Search Console set up to measure the change; note the date of every title change.
+- [ ] Search Console set up to measure the change; the date of every title change is noted with the title.
+
+When this step runs for one piece of several, the boxes about the whole site (unique titles, no two pages for one term, the sitemap) hold for the pages built so far. Run the check over all pages again after the last piece.
+
+A box that needs an account or a tool you do not have (Search Console, the search engine's testing tool, a map profile) is answered `not checked`, with who has to do it. It is not ticked.
 
 ## Sources
 

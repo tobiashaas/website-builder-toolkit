@@ -25,6 +25,8 @@ style:                    # style position; an axis left empty falls back to the
 - **Moment:**
 - **Signature:**
 
+Assumed: (a brand or product assumed for this piece, so that it can be overruled; empty when nothing is assumed)
+
 ## Concept
 
 One sentence. It survives the next state and rules something out.
@@ -45,8 +47,8 @@ Motion comes from the brand profile (`motion`).
 
 ## Skeleton
 
-Sections in order, the components each uses, and the tokens in use (spacing scale, color roles, type sizes, radius).
+Sections in order, the components each uses, the layout of each section (columns, alignment, what gets the most space), and the tokens in use, each with what it is used for (`section padding: --space-4xl`, `button fill: --color-action`).
 
-| Section | Components | Tokens |
-| --- | --- | --- |
-|  |  |  |
+| Section | Components | Layout | Tokens |
+| --- | --- | --- | --- |
+|  |  |  |  |

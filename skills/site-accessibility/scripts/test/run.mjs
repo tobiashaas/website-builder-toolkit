@@ -303,5 +303,19 @@ for (const args of [['#zzz', '#fff'], ['#000', '#fff', '--level', 'a'], ['#000',
   });
 }
 
+// ---------------- the checklist of the skill ----------------
+// SKILL.md promises every criterion of WCAG 2.2 at level A and AA. The list is the one of the
+// Recommendation of 12 December 2024 (31 at A, 24 at AA); 4.1.1 is obsolete and no criterion.
+test('checklist.md names all 55 criteria of WCAG 2.2 level A and AA', () => {
+  const wanted = ('1.1.1 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.4.1 1.4.2 1.4.3 1.4.4 1.4.5 1.4.10 1.4.11 1.4.12 1.4.13 '
+    + '2.1.1 2.1.2 2.1.4 2.2.1 2.2.2 2.3.1 2.4.1 2.4.2 2.4.3 2.4.4 2.4.5 2.4.6 2.4.7 2.4.11 2.5.1 2.5.2 2.5.3 2.5.4 2.5.7 2.5.8 '
+    + '3.1.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.6 3.3.1 3.3.2 3.3.3 3.3.4 3.3.7 3.3.8 4.1.2 4.1.3').split(' ');
+  const text = fs.readFileSync(path.join(here, '..', '..', 'checklist.md'), 'utf8');
+  const items = text.split('\n').filter((l) => l.startsWith('- [ ] '));
+  const named = new Set(items.flatMap((l) => l.match(/(?<![\d.])\d\.\d\.\d+(?![\d.])/g) || []));
+  const missing = wanted.filter((n) => !named.has(n));
+  assert(wanted.length === 55 && missing.length === 0, `not in any item of the checklist: ${missing.join(', ')}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

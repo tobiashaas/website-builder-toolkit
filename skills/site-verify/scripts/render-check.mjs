@@ -71,6 +71,13 @@ function readStyle(file) {
   return style;
 }
 
+// Whether someone is named under confirmed_by in the front matter of a direction file.
+function directionConfirmed(file) {
+  const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(file, 'utf8'));
+  const m = fm && /^confirmed_by[ \t]*:(.*)$/m.exec(fm[1]);
+  return !!m && m[1].replace(/(^|\s)#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2').trim() !== '';
+}
+
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
@@ -1422,6 +1429,7 @@ async function main() {
       const data = findDataFolder(process.cwd());
       const brand = data && fs.existsSync(path.join(data, 'brand.md')) ? readStyle(path.join(data, 'brand.md')) : {};
       const own = readStyle(args.direction);
+      args.directionOpen = !directionConfirmed(args.direction);
       args.style = { ...brand, ...own };
       if (!Object.keys(args.style).length) {
         args.style = null;
@@ -1483,6 +1491,9 @@ async function main() {
   meta.finalUrl = args.finalUrl;
   meta.notMeasured = args.notMeasured;
 
+  if (args.directionOpen) {
+    all.unshift({ width: args.widths[0], check: 'style-position', severity: 'warn', selector: 'direction', detail: 'the direction is not confirmed (confirmed_by is empty); until the user confirms it, only the rough drafts of variants are styled from it', alsoAt: [] });
+  }
   if (args.style && args.styleWidth === null && (args.style.density || args.style.type_contrast)) {
     all.push({ width: args.widths[0], check: 'style-position', severity: 'manual', selector: 'widths', detail: 'density and type contrast are measured at 1024 px or wider; add such a width', alsoAt: [] });
   }

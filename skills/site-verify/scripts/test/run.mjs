@@ -279,6 +279,13 @@ test('style: type contrast and density are judged at the reference width only', 
 test('style: color budget counts hue families', () => assert(sp(styleOff).some((f) => f.selector === 'colors' && /^2 hue families besides neutrals with color budget "one-accent"/.test(f.detail)), JSON.stringify(sp(styleOff).map((f) => f.detail.slice(0, 70)))));
 test('style: an image in the first viewport breaks type-only', () => assert(sp(styleOff).some((f) => /img\.hero-image/.test(f.selector) && /with imagery "type-only"/.test(f.detail)), 'imagery missing'));
 test('style: findings are warnings, exit 0', () => assert(styleOff.status === 0 && sp(styleOff).every((f) => f.severity === 'warn'), `status ${styleOff.status}`));
+const styleOpen = await run([`${base}/style.html`, '--widths', '390,1280', '--direction', dirFile('direction-unconfirmed.md'), ...common]);
+test('style: a direction nobody confirmed is reported once, as a warning, and is still measured', () => {
+  const open = sp(styleOpen).filter((f) => f.selector === 'direction');
+  assert(open.length === 1 && open[0].severity === 'warn' && /not confirmed \(confirmed_by is empty\)/.test(open[0].detail), JSON.stringify(sp(styleOpen)));
+  assert(sp(styleOpen).length === 1 && styleOpen.json.style.shape === 'round' && styleOpen.status === 0, `status ${styleOpen.status} ${JSON.stringify(sp(styleOpen))}`);
+});
+test('style: a confirmed direction gets no such note', () => assert(!sp(styleOk).some((f) => f.selector === 'direction') && !sp(styleOff).some((f) => f.selector === 'direction'), 'note on a confirmed direction'));
 const styleBad = await run(['http://localhost/', '--direction', dirFile('direction-invalid.md')]);
 test('style: unknown stage is a usage error', () => assert(styleBad.status === 2 && /style\.shape: "pointy"/.test(styleBad.stderr), `status ${styleBad.status} ${styleBad.stderr}`));
 test('style: off without --direction', () => assert(sp(prioOk).length === 0, 'ran without the flag'));

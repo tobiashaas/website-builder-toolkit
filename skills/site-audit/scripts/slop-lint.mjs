@@ -334,6 +334,15 @@ const RULES = [
         unless: (m, s, i) => /(?:^|\n)\s*(?:[-*+]|\d+\.)\s*$/.test(s.slice(0, i)) },
       { scope: 'text', notCtx: ['placeholder'], re: /(?<![\d.,])123[.,]456(?!\d)|(?<![\w.-])[\w.-]+@example\.(?:com|org|net)\b/ },
     ] },
+  { id: 'copy/marked-placeholder', severity: 'warn',
+    message: 'Marked placeholder still open ([TEXT: …], [FACT: …] or [ALT: …]).',
+    fix: 'Replace it with approved content from the brand profile or the user, or list it in the report as open.',
+    mentionsOk: true,
+    // A formatter may wrap a long placeholder: it may run over line breaks, not over an empty line.
+    detect: [{ scope: 'text', check: (text) => [...text.matchAll(/\[(?:TEXT|FACT|ALT):(?:[^\]\n]|\n(?![ \t]*\n)){0,300}\]/g)].map((m) => {
+      const shown = m[0].replace(/\s+/g, ' ');
+      return { index: m.index, end: m.index + m[0].length, message: `Marked placeholder still open: ${shown.length > 60 ? `${shown.slice(0, 59)}…]` : shown}` };
+    }) }] },
   { id: 'copy/unsourced-social-proof', severity: 'warn',
     message: 'Social proof claim without a visible source.',
     fix: 'Use only numbers listed in the brand profile facts, with source; otherwise remove the claim.',
@@ -543,6 +552,7 @@ const RULES = [
 const META_RULES = {
   'file/minified-skipped': { severity: 'info', message: 'Minified or generated code skipped.', fix: 'Lint the source file instead; break a hand-written line that is this long.' },
   'file/read-error': { severity: 'info', message: 'File could not be read.', fix: 'Check permissions and encoding.' },
+  'direction/not-confirmed': { severity: 'warn', message: 'Direction is not confirmed: confirmed_by is empty.', fix: 'Have the user confirm the direction and the skeleton, then enter who confirmed it and when. Until then only the rough drafts of variants are styled from it.' },
   'file/unknown-directive': { severity: 'warn', message: 'Directive with text that is no rule id or group.', fix: 'Use rule ids or groups from --list-rules (copy/hype-word, copy/*, copy), or no id for all rules; put the reason after "--".' },
 };
 const MAX_LINE = 2000; // CSS and script lines longer than this count as minified or generated code
@@ -1058,10 +1068,15 @@ function findProjectData(start) {
   }
 }
 // Direction file (site-direction): the style position sits under style: in the front matter.
+// confirmedLine: 0 when someone is named under confirmed_by, otherwise the line a finding points to.
 function loadDirection(file) {
   const src = fs.readFileSync(file, 'utf8');
   const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(src);
-  return m ? (parseYaml(m[1]) || {}).style : undefined;
+  const fm = (m && parseYaml(m[1])) || {};
+  const by = fm.confirmed_by;
+  const confirmed = (typeof by === 'string' || typeof by === 'number') && String(by).trim() !== '';
+  const at = m ? m[1].split(/\r?\n/).findIndex((l) => /^confirmed_by\s*:/.test(l)) : -1;
+  return { style: fm.style, confirmedLine: confirmed ? 0 : at + 2 };
 }
 function loadSetup(dataDir) {
   const f = dataDir && path.join(dataDir, 'setup.md');
@@ -1616,8 +1631,9 @@ function lintFile(f, cfg) {
     if (rule.adapter && !env.adapters.has(rule.adapter)) continue;
     if (rule.when && !rule.when(env)) continue;
     const ruleHits = [];
-    // In docs, quoted or emphasized words are usually mentions, not use. A brand rule holds for them as well.
-    const mentions = prose && !rule.id.startsWith('brand/');
+    // In docs, quoted or emphasized words are usually mentions, not use. A brand rule holds for them as well,
+    // and in a copy file (website-builder/copy/) every word is copy.
+    const mentions = prose && !f.copyFile && !rule.id.startsWith('brand/');
     for (const d of rule.detect) {
       if (d.skipAdapters && d.skipAdapters.some((a) => env.adapters.has(a))) continue;
       const re = typeof d.re === 'function' ? d.re(env) : d.re;
@@ -1696,6 +1712,8 @@ function lintPath(abs, rel, cfg) {
     if (long.length) raw = lines.join('\n');
   }
   const f = buildModel(rel, raw, ext, { mdCode: cfg.mdCode });
+  // site-copy saves copy that is not written into the project's files in website-builder/copy/.
+  f.copyFile = /(?:^|\/)website-builder\/copy\//.test(abs.split(path.sep).join('/'));
   const pos = lineInfo(raw);
   const dir = parseDirectives(f, pos);
   for (const u of dir.unknown) {
@@ -1860,9 +1878,10 @@ function main() {
   }
   // Style position: the direction file wins over the brand profile, axis by axis.
   const directionPath = args.direction ?? (fileCfg.direction ? path.resolve(cfgDir, fileCfg.direction) : null);
-  let directionStyle;
+  let directionStyle, direction = null;
   if (directionPath) {
-    try { directionStyle = loadDirection(directionPath); } catch (e) { fail(`cannot read direction ${directionPath}: ${e.message}`); }
+    try { direction = loadDirection(directionPath); } catch (e) { fail(`cannot read direction ${directionPath}: ${e.message}`); }
+    directionStyle = direction.style;
   }
   const brandStyle = parseStyle(brand?.style), dirStyle = parseStyle(directionStyle);
   if (brandStyle.error) fail(`brand profile ${shown(brandPath)}: ${brandStyle.error}`);
@@ -1896,9 +1915,11 @@ function main() {
   }
   const findings = [];
   for (const f of files) findings.push(...lintPath(f.abs, f.rel, cfg));
+  const flagged = new Set(findings.map((x) => x.file)).size;
+  // A direction nobody confirmed: said once, before the findings that are measured against it. It is no checked file.
+  if (direction?.confirmedLine) findings.unshift(...on([mkMeta(shown(directionPath), 'direction/not-confirmed', cfg, direction.confirmedLine)]));
   const count = { error: 0, warn: 0, info: 0 };
   for (const x of findings) count[x.severity]++;
-  const flagged = new Set(findings.map((x) => x.file)).size;
   if (format === 'json') {
     process.stdout.write(JSON.stringify({ tool: 'slop-lint', version: 1, filesScanned: files.length, missing, summary: { ...count, files: flagged },
       options: { lang, adapters: [...adapters], brand: brandPath || null, direction: directionPath || null, style, failOn }, findings }, null, 2) + '\n');

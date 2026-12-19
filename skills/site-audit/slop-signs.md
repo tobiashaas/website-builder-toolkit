@@ -4,6 +4,8 @@
 
 Walk every group. Note each sign with where it lives (file and line, or screen region). Each line pairs the sign with its fix. Signs marked **(lint)** are also caught by `slop-lint` (in the `site-audit` skill); the script is a floor, not a substitute for looking at the rendered screen.
 
+A sign that the brand profile defines as part of the brand (a gradient, a heavy weight, an uppercase label) is not a finding: for style the profile decides, and the fixes below are the default for what it leaves open. The accessibility signs hold whatever the profile says.
+
 ## Surfaces and color
 
 - Purple-to-blue or violet-to-pink gradients on backgrounds, buttons or the active nav item **(lint)** → one neutral surface, the brand accent only where it means something
@@ -35,7 +37,7 @@ Walk every group. Note each sign with where it lives (file and line, or screen r
 
 ## Spacing
 
-- One-off values like `13px`, `7px`, `31px` **(lint)** → steps on the project's spacing scale
+- One-off values like `13px`, `7px`, `31px` **(lint: in utility classes; in CSS as a count of different values per file)** → steps on the project's spacing scale
 - Rows in one list with different heights or gaps → one height, one gap
 - Groups that sit closer to their neighbours than to their own items → smaller gaps inside groups, larger between them
 - Uneven padding in sibling cards → one padding
@@ -116,6 +118,6 @@ Walk every group. Note each sign with where it lives (file and line, or screen r
 
 Not slop, but what a cleaned-up screen falls back to when nobody decided:
 
-- Grey page, Inter, white text, the brand color on one button → neutrals and accent derived from the brand's world
+- Grey page, Inter, white text, the brand color on one button → neutrals and accent derived from the brand's world. No finding with `brand: none` in the setup: there the neutral token set is what was asked for
 - A hero image that is an empty box or a generic stock photo → the real product or real work
 - Every page with the same layout → let the direction decide

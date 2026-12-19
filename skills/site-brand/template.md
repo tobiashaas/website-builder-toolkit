@@ -13,9 +13,11 @@ register: ""              # formal | neutral | casual  (English has only "you"; 
 address_overrides: []     # areas with a different address, e.g. - { path: "karriere/**", address: "du" }
 gendering: ""             # none | colon | star | pair | neutral  (German: none = classic forms only)
 motion: subtle            # none | subtle | expressive
-contrast: aa               # aa (WCAG 2.2 AA) | aaa (7:1 body text where practical)
+contrast: aa               # aa (WCAG 2.2 AA: 4.5:1 for text) | aaa (WCAG 1.4.6: 7:1 for text, 4.5:1 for large text)
 
 colors:                   # every brand color with its job; neutrals included
+                          # accent = the color that marks the primary action and what is selected. A second highlight color gets its own line.
+                          # A color that is also text (links, button labels) names that job too, e.g. role: "accent, link": it is then checked at text contrast.
   - { name: "", hex: "", role: "accent" }
   - { name: "", hex: "", role: "text" }
   - { name: "", hex: "", role: "surface" }
@@ -60,12 +62,15 @@ The place, material or work this brand belongs to. Neutrals and accent are deriv
 ## Visual identity
 - Logo files and usage rules (link):
 - Type scale or framework tokens in use:
+- Type weights in use (for example 400 and 600):
+- Spacing scale in use:
 - Shape language (radius, borders, depth):
+- Marks of the brand that the toolkit's style rules would otherwise remove (a gradient, a heavy weight, uppercase labels), each with where it is used. What stands here wins over those rules; it does not win over contrast, focus, zoom or reduced motion:
 - Imagery: what counts as a real image for this brand, what is never used:
 - Icon set:
 
 ## Facts
-Checkable facts the brand may state, each with a source. Anything not listed here is not stated.
+Checkable facts the brand may state, each with a source. Anything not listed here is not stated. The postal address and the phone number belong here too, one per row and labelled ("Phone: …"): `seo-check` compares them with the pages.
 
 | Fact | Source | Checked |
 | --- | --- | --- |
