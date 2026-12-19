@@ -11,6 +11,14 @@ Composes with: `site-design` (structure comes first), `site-verify` (frame-by-fr
 
 For a piece that works but doesn't feel finished. Structure before details: polishing the wrong structure is wasted work.
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## Score
 
 A score is only useful if someone other than the author gives it. Ask a fresh reviewer (a person, or an agent with no context and only the render and this table) and report its score, not your own.
@@ -61,7 +69,7 @@ Skeletons reserve the size of the expected content without clipping it, so nothi
 | Check | Rule |
 | --- | --- |
 | Forms | 16 px inputs, real labels, `autocomplete`, Enter submits, errors keep the input |
-| Hit area | ≥ 44 × 44 px on touch, ≥ 40 × 40 px on desktop, no overlaps |
+| Hit area | ≥ 44 × 44 px on touch (toolkit rule; the pass line of WCAG 2.5.8 is 24 px, see `site-accessibility`, checklist 2.5.8), ≥ 40 × 40 px on desktop, no overlaps; links inside a sentence are exempt |
 | Contrast | text ≥ 4.5:1, large text and icons ≥ 3:1, on the real background |
 | Layout shift | measured on a slow load with `render-check --layout-shift`, not judged on a fast machine; fixed dimensions or `aspect-ratio` for images and late content, reserved space for banners and embeds; `font-size-adjust` with the web font's aspect value (not `from-font`) so the fallback font comes close to the web font |
 | First image | the largest image of the first viewport has `fetchpriority="high"` and no `loading="lazy"`; at most two high-priority images per page |

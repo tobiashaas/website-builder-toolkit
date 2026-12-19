@@ -4,10 +4,18 @@ description: "Check design and copy work with evidence before calling it done: r
 license: CC-BY-4.0
 ---
 
-<!-- last-reviewed: 2026-11-17 -->
+<!-- last-reviewed: 2026-12-19 -->
 # Verify
 
 Nothing is done because the agent thinks it looks right. Agents tend to report "done" as soon as their own checks pass, and errors compound across steps. A render, a lint run, a measurement or a person decides. Run the short check after every pass and the full check before handing over.
+
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
 
 ## Widths
 
@@ -18,11 +26,13 @@ This is the one place that sets them; other skills point here.
 
 ## After every pass
 
-1. Re-render the changed area at the short set of widths.
-2. Run `node <skills>/site-audit/scripts/slop-lint.mjs <changed paths> --brand <brand.md> [--direction <direction.md>] [--adapter …] [--lang …]`.
-3. Fix errors before starting the next pass.
+1. Re-render the changed area at the short set of widths: `render-check <url> --widths 390,1440`, or screenshots at both widths. With a direction: `--widths 390,1280,1440 --direction <direction.md>`, because type contrast and density are judged at the width closest to 1280 px.
+2. Run `node <skills>/site-audit/scripts/slop-lint.mjs <changed paths> [--brand <brand.md>] [--direction <direction.md>] [--adapter …] [--lang …]`. Leave out `--brand` when the setup says `brand: none`.
+3. Fix every finding of level `error` before the next pass starts. Where a pass in `site-design` names rules that must be clean, no finding of those rules may be left at any level, also `info`.
 
 `<skills>` is the folder that holds the skill folders (the parent of the folder this file is in). Run from the project root, so that `website-builder/` is found.
+
+`render-check` and `seo-check` take http(s) addresses only. Serve a page that exists as local files first (the project's dev server, or `python3 -m http.server` in its folder) and check `http://localhost:<port>/…`.
 
 ## Before handing over
 
@@ -41,35 +51,38 @@ Re-read the prohibitions in `site-design` first, then run this as a separate rev
 node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect]
 ```
 
+Add `--level aaa` when the profile sets `contrast: aaa`.
+
 **CSS** (when CSS was written or changed)
 - [ ] `render-check <url> --css-effect` on every template. A declaration is deleted only when it is reported on every template that loads the stylesheet; the check sees the load state, not open menus or dialogs. Remove one finding at a time and run again; two rules with the same value hide each other, and the finding names the twin.
 - [ ] The report's `left out` line holds only framework and core stylesheets; otherwise name the project's with `--css-only`.
 - [ ] Rules that match nothing: checked against the other pages, then deleted or kept with a reason.
 
 **Lint**
-- [ ] `slop-lint` passes at `--fail-on error` with brand, adapter and language set.
+- [ ] `slop-lint` passes at `--fail-on error` with brand (when there is a profile), adapter and language set.
 - [ ] Remaining warnings are listed in the report with a reason.
-- [ ] `direction/*` findings: none. They are warnings, so the exit code does not catch them.
+- [ ] `direction/*` findings: none. They are warnings, so the exit code does not catch them. `direction/not-confirmed` means the user has not confirmed the direction: nothing is handed over before that.
+- [ ] `copy/marked-placeholder` findings: none, or each one listed in the report as open. In mode `build` they are expected; list them.
 
 **Style position** (when the direction sets one)
 - [ ] `render-check <url> --direction <direction.md>`: no `style-position` finding, or each one listed with a reason. They are warnings, so the exit code does not catch them.
 - [ ] By eye, because the script cannot tell: status colors counted as brand colors, and whether the image is a photo or an illustration as the stage says.
 
 **Measure**
-- [ ] Contrast: body text and labels ≥ 4.5:1, large text and UI ≥ 3:1, measured over the real background (images, overlays).
+- [ ] Contrast: body text and labels ≥ 4.5:1, large text and UI ≥ 3:1, measured over the real background (images, overlays). With `contrast: aaa` in the profile: 7:1 and 4.5:1 for text.
 - [ ] Links in running text are recognisable as links.
 - [ ] Keyboard: every action reachable, focus visible, order logical.
 - [ ] Reduced motion: same information, no movement.
 - [ ] On a real phone, not only in the emulation: hover states don't stick after a tap, the first screen is not cut off by the browser bar, no input zooms the page.
-- [ ] Touch targets ≥ 44 × 44 px on phones.
+- [ ] Targets: no `target-size` finding of `render-check` (24 × 24 px, WCAG 2.5.8), and buttons, navigation items and form controls reach 44 × 44 px at phone widths (toolkit rule). Links inside a sentence are exempt. Detail: `site-accessibility`, checklist 2.5.8.
 - [ ] Fonts load from one source; each weight used is actually loaded.
 
-**SEO** (pages that should rank)
-- [ ] `site-seo` check passed: `node <skills>/site-seo/scripts/seo-check.mjs <url> --brand website-builder/brand.md`.
+**SEO** (pages that should rank: those with a main search term in `structure.md`)
+- [ ] `site-seo` check passed: `node <skills>/site-seo/scripts/seo-check.mjs <url> [--brand website-builder/brand.md]`.
 
-**Content**
+**Content** (not in mode `build`: there the text is placeholders, and the open ones are listed)
 - [ ] Every number, name and claim traced to the profile's facts table.
-- [ ] No placeholder text, no typos, consistent capitalization.
+- [ ] No placeholder text (lint `copy/placeholder-content`, `copy/marked-placeholder`), no typos, consistent capitalization.
 - [ ] No claim contradicts another one on the site. Compare delivery, availability, guarantees, prices and opening hours across hero, footer, pop-ups, FAQ and offer pages ("open all week" in the hero, "closed on Mondays" in the footer). The profile's facts table decides; if it is silent, ask.
 - [ ] Metadata, page titles, social preview image correct.
 
@@ -78,7 +91,7 @@ node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--l
 
 **Accessibility:** run `site-accessibility` (WCAG 2.2 AA, contrast matrix, axe scan, manual checks) before handing over.
 
-**Final audit** from `site-design`, then a score from a fresh reviewer (`site-polish`).
+**Final audit** from `site-design`, then a score from a fresh reviewer (`site-polish`). The score is reported, not a gate: no number has to be reached before handing over. In mode `build` there is no score.
 
 Order of the review: CSS without effect first (it changes the stylesheet), then the final audit from `site-design` (it may still change the piece), then render, lint, measurements and accessibility on the result, then the score. A measurement or score taken before the last change is void.
 
@@ -89,7 +102,6 @@ Order of the review: CSS without effect first (it changes the stylesheet), then 
 
 ## Report
 
-Save it as `website-builder/reports/<YYYY-MM-DD>-<page>.md`, screenshots in `website-builder/screenshots/<YYYY-MM-DD>-<page>/` (create the folder if it is missing).
+Save it as `website-builder/reports/<YYYY-MM-DD>-<page>.md` (create the folder if it is missing). `render-check` keeps its screenshots in its own report folder; screenshots taken another way go to `website-builder/screenshots/<YYYY-MM-DD>-<page>/`.
 
-
-Direction, what changed per pass, lint summary, measurements, screenshots or their paths, score and reviewer, open issues.
+Direction, what changed (per pass, where known), lint summary, measurements, screenshots or their paths, score and reviewer, open issues (placeholders that are still open, warnings that stay, checks nobody ran).

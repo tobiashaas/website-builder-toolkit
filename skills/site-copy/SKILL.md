@@ -11,6 +11,14 @@ Composes with: `site-brand` (voice, facts, banned words), `site-audit` (lint wit
 
 Copy comes from the brand profile's voice section. This file covers how to apply a voice and what reads as generated in any language. Language specifics: the language file in the `site-copy` skill.
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## Before writing
 
 1. Read the profile's voice, approved lines, banned words, banned phrases, claims to avoid and the facts table.
@@ -54,6 +62,13 @@ For value propositions, check claims against a structured list of value (functio
 - Relationship and real work (a customer project, a team member's observation) over pure product posts.
 - Functional products get useful content: a checklist, a number, a fix. Not entertainment for its own sake.
 - Links go where the platform rewards them (for LinkedIn usually the first comment), with one sentence on why to click.
+
+## Where it goes
+
+- A page that exists as files: write the copy into those files.
+- A page on a builder site, or a page that is not built yet: save the copy as `website-builder/copy/<page>.md`, one heading per section. Whoever builds the page takes it from there.
+
+Lint the file the copy is in.
 
 ## Check
 

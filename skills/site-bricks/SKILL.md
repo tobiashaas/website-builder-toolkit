@@ -9,7 +9,7 @@ license: CC-BY-4.0
 
 **Use this if** the site is built with Bricks Builder for WordPress and an agent reads or writes it, through the builder's AI abilities (Bricks 2.4+), an MCP adapter, WP-CLI, or by preparing elements and CSS for a human to paste. Bricks can be used on its own, with its native global classes, variables, color palettes and theme styles, or together with Automatic.css through ACSS's Bricks integration. If the project loads ACSS, read the `site-acss` skill too: ACSS tokens and utilities then take precedence over hand-built Bricks variables. This adapter covers where the design passes land in Bricks and how to write without breaking the site; build mechanics live in the Bricks Academy (<https://academy.bricksbuilder.io/>).
 
-Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). In Bricks they are entered once as palette colors, global variables and theme style settings (or in the ACSS dashboard), never repeated as literals on elements.
+Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). In Bricks they are entered once as palette colors, global variables and theme style settings (or in the ACSS dashboard), never repeated as literals on elements. Read `website-builder/setup.md` and the profile first, as every skill of the toolkit does; the work itself follows the skill for the task (`site-design`, `site-copy`, `site-verify`).
 
 ## Safe write paths
 

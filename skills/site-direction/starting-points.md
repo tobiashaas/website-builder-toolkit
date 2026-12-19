@@ -1,7 +1,7 @@
 <!-- last-reviewed: 2026-11-17 · tested with: not yet field-tested -->
 # Starting points
 
-Five style positions to begin variants from. Each is a position on the axes in `SKILL.md`, the material it needs, a list of what it rules out, and the way it usually fails. They are craft judgment, not research (see `docs/EVIDENCE.md`, Gaps).
+Five style positions to begin variants from. Each is a position on the axes in `SKILL.md`, the material it needs, a list of what it rules out, and the way it usually fails. They are craft judgment, not research (see `docs/EVIDENCE.md` in the toolkit's repository, Gaps).
 
 A starting point is chosen by the material the brand really has, never by its industry. Two joiners can need different ones: one has photos of finished work, the other has a price list and nothing to show.
 

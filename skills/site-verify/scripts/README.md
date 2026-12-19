@@ -68,7 +68,7 @@ The same finding at several widths is reported once, at the first width, with th
 
 ### `style-position` (with `--direction`)
 
-Measures what the page renders against the stage confirmed per axis (`site-direction`). All findings are warnings. Computed values are read, so a radius or type scale that comes from a framework variable is measured like any other.
+Measures what the page renders against the stage confirmed per axis (`site-direction`). All findings are warnings. Computed values are read, so a radius or type scale that comes from a framework variable is measured like any other. A direction file with an empty or missing `confirmed_by` gets one more warning (selector `direction`): nobody has confirmed it yet. The stages are measured all the same, so that the rough drafts of variants can be compared.
 
 | Axis | Measured | Reported when |
 | --- | --- | --- |

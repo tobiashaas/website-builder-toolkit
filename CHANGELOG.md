@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.9.0 (2026-12-19)
+
+The second part of the review of 0.8.1: the flow reaches an agent that has only the installed skills, the accessibility checklist covers level AA in full, and three checks test what their text says.
+
+Tested with two agents that had only the `skills/` folder and an invented project (the next page of a full run on a builder site; a build without brand and copy). Both found the next step from `setup.md` and the right skill. What they could not follow is fixed below or listed in `TODO.md`; those fixes were not tested a second time.
+
+`slop-lint`
+
+- New rule `copy/marked-placeholder` (warn): the toolkit's own placeholders `[TEXT: …]`, `[FACT: …]` and `[ALT: …]` that are still open, in page text, `alt`, `title`, `aria-label`, `placeholder`, meta descriptions and Markdown prose, also when a formatter wrapped one over several lines. The linter reported none of them before, so "no placeholder text" was a check by eye. 63 rules.
+- New finding `direction/not-confirmed` (warn): `--direction` with a file whose `confirmed_by` is empty or missing. Its style rules still run, so the drafts of variants can be compared.
+- A file inside a `website-builder/copy/` folder is copy: a line in quotes or in bold is checked like any other. In other Markdown files such words count as mentions, so copy saved there by `site-copy` would have passed unchecked.
+
+`render-check`
+
+- `--direction` with an unconfirmed direction adds one `style-position` warning (selector `direction`). The position is still measured.
+
+The flow
+
+- Every working skill starts the same way ("Start"): read `website-builder/setup.md`, the brand profile and the direction of the piece, check the profile against its source when it names one, load the stack skill before reading or changing the site, tick the step, name the next and start it when the user says so. What the setup lists as out of scope is not worked on. Before, only `site-design` read the setup file, and the other steps stood in `AGENTS.md`, which an installed copy does not load. The stack skills point to it.
+- `site-wizard`: `setup.md` gets a "Steps" list: the steps that run once, then one block per piece with every step written out. The first open box is the next step; a step that cannot be finished stays open with a line that says what is missing. A new session no longer has to know the mode table of the wizard, which the model cannot load. The setup also holds the address of the site and whether it is live, staging or local.
+- `site-wizard` offers to add one line to the rule file of the project or working folder (`AGENTS.md`, `CLAUDE.md`), so that a new session reads `setup.md` first. It adds it only when the user says yes.
+- `site-wizard`, mode rows that did not add up: Build only gets a direction (offer, style position, skeleton) and runs `site-verify` without the content checks and the score; Design only skips the copy pass; Structure builds a page between direction and verify; Copy only and SEO name `site-copy` and where `structure.md` comes from; Design tool first names the build and the polish step. The data-folder tree lists every folder the skills and scripts write.
+- `site-design`, "Build first": a new piece is built from the confirmed skeleton with the project's build tooling before the passes rework it, and `checklist.md` of `site-accessibility` is read before a form, a navigation or a dialog is built. The skill says what modes `design` and `build` skip, that a missing form or link target is asked for, and that the final audit belongs to the review in `site-verify`.
+- The skeleton names the layout of each section and what each token is used for (`site-direction`, its template). A list of tokens without a property left the builder guessing.
+- `site-direction`, variant drafts: what a draft is, one file per variant with `confirmed_by` empty, where drafts live, which checks compare them and what happens after the choice. Without a brand it writes the offer, the style position and the skeleton only. The template has a line for what was assumed.
+- `site-copy`: where the copy goes when it is not written into the project's files (`website-builder/copy/<page>.md`); titles and descriptions are kept there too. `site-structure`: the check asks for the user's confirmation that the template has fields for.
+- `site-seo`: creates `structure.md` when the mode ran without `site-structure`. When the step runs for one piece of several, the boxes about the whole site hold for the pages built so far. A box that needs an account the agent does not have is answered `not checked`. A staging copy keeps its `noindex`. The check says that `seo-check` compares address and phone only when the facts table of the profile holds them.
+
+Profile and rules
+
+- When the brand profile and a rule disagree, the profile wins for style (a gradient, a weight, an uppercase label, a radius) and the rule wins for accessibility (contrast, visible focus, zoom, reduced motion, target size, text alternatives). Stated in `site-design` and in the tell list; the lint finding is switched off at that place with the line of the profile as the reason. The profile template has lines for type weights, the spacing scale and the marks of the brand that the style rules would otherwise remove.
+- The profile template says what the role `accent` means and that a color that is also text needs a text role (`accent, link`), so that `contrast.mjs` measures it at 4.5:1 and not at 3:1.
+- `plain-css.md`: the neutral token set for `brand: none` has values. Three places pointed to it and the file held none. Greys without a hue, the text color as the action color with one hover step, the system font, one spacing scale; the contrast of each pair is measured with `contrast.mjs`. Radius, section padding and the largest font size follow the confirmed style position.
+
+Checks
+
+- A check that cannot be run with the tools at hand (no browser control, no real device) is listed as `not run` and is due again in `site-verify`; it is not called checked (`site-design`).
+- `site-design`: the spacing check says what lint covers. `css/arbitrary-px` sees arbitrary values in utility classes only, `css/px-sprawl` counts different px values per file; a one-off value in plain CSS is found by comparing the changed values with the scale. "Clean" means no finding of the named rules at any level.
+- `site-verify`: the short check runs `render-check --widths 390,1440` (it ran seven widths), with a direction also at 1280 px, where type contrast and density are judged; `--brand` is left out with `brand: none`; "fix errors" and "clean" are told apart; local pages are served over http first, as `render-check` and `seo-check` take no file paths; `--level aaa` when the profile sets `contrast: aaa`; open placeholders and an unconfirmed direction are items of the lint block; the content checks and the score do not apply in mode `build`; the score is reported and gates nothing.
+- Target size has one owner, checklist item 2.5.8: 24 px is the pass line that `render-check` measures, 44 px at phone widths is a toolkit rule, links inside a sentence are exempt. `site-verify`, `site-polish` and `plain-css.md` point there; they gave three different rules before.
+
+`site-accessibility`
+
+- The checklist holds all 55 criteria of level A and AA. Twelve were missing: 1.2.4, 1.2.5, 1.3.3, 1.3.4, 1.4.2, 1.4.5, 2.1.4, 2.2.1, 2.4.5, 2.5.1, 2.5.2 and 2.5.4. A test compares the checklist with the list of the Recommendation.
+- With `brand: none` the contrast pairs in use are checked singly; there is no profile for the matrix.
+- A fourth answer, `not tested`, with the reason and who has to test it. It is not a pass and stands at the top of the report. Until a person has listened with a screen reader, the announcement of errors and status messages is `not tested`.
+- Toolkit rules are marked and reported as such, not as failed criteria: one `h1`, no skipped levels, landmarks, the skip link as the first focusable element, the page name first in the title, 44 px targets, no dark text on a mid-lightness fill. AAA options are recommendations; with `contrast: aaa` in the profile 1.4.6 becomes a requirement.
+- The manual checks say what an agent with browser automation runs itself (key presses, emulated media features, the accessibility tree, the 1.4.12 values as a stylesheet) and what needs a person. A form on a live site is submitted only after the user said yes.
+- Standards instead of laws: WCAG 2.2, the WCAG 3.0 draft and EN 301 549 V4.1.1 with what the EN asks beyond WCAG, checked at W3C and ETSI on 2026-12-19. The European Accessibility Act, the German BFSG and their dates are gone; which law applies to a site is outside the scope of the toolkit. The rule against the verdicts "accessible" and "compliant" holds in every language.
+
+Docs
+
+- `GLOSSARY.md`: eight modes (it listed six), the three placeholder forms, the setup file with its steps. `AGENTS.md`: go on at the first open step; `--adapter` with `tailwind`; the README of `render-check`. `README.md`: a rule for the project's rule file to continue at the first open step, and the fourth answer in the accessibility rule.
+
 ## 0.8.2 (2026-12-19)
 
 Fixes from a full review of the five scripts and the skill texts: results that were wrong without any sign of it, and runs that hung or crashed. Each fix has a test.

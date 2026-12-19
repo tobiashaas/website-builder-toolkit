@@ -9,7 +9,15 @@ license: CC-BY-4.0
 
 Composes with: `site-brand` (the profile it reads), `site-audit` (findings it responds to), `site-design` (runs after it).
 
-The direction is written before anything is styled and confirmed by a human. Research on coding agents found that a human-set direction with the agent evaluating beats an agent-invented direction, and that structure given up front cuts failures sharply (see `docs/EVIDENCE.md`). Treat that as the reason this step is not optional.
+The direction is written before anything is styled and confirmed by a human. Research on coding agents found that a human-set direction with the agent evaluating beats an agent-invented direction, and that structure given up front cuts failures sharply (see `docs/EVIDENCE.md` in the toolkit's repository). Treat that as the reason this step is not optional.
+
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
 
 If `website-builder/structure.md` exists, take the page's job, audience, type and main search term from it; do not redefine them here.
 
@@ -57,20 +65,27 @@ Save the confirmed direction and skeleton as `website-builder/direction/<page>.m
 
 ## Skeleton
 
-Together with the direction, write the skeleton: sections in order, the components each uses, and the tokens or variables in use (spacing scale, color roles, type sizes). The human confirms both. Styling starts after that.
+Together with the direction, write the skeleton: sections in order, the components each uses, the layout of each section (columns, alignment, what gets the most space), and the tokens or variables in use, each with what it is used for (`section padding: --space-4xl`, `button fill: --color-action`). The human confirms both; enter who and when in the front matter. Styling starts after that. The one exception is the rough drafts of variants.
 
 ## Variants for important pieces
 
-For a homepage, a landing page or a campaign visual, render two or three genuinely different directions as rough drafts side by side at real size. Genuinely different means the style positions differ on at least two axes. Where the brand profile fixes the position under `style`, the variants keep it and differ in concept, moment and layout instead. Select with lint, the checks in `site-verify` and the human's choice, not by polishing the first draft through more prompting. For routine pieces one direction is enough.
+For a homepage, a landing page or a campaign visual, render two or three genuinely different directions as rough drafts side by side at real size. Genuinely different means the style positions differ on at least two axes. Where the brand profile fixes the position under `style`, the variants keep it and differ in concept, moment and layout instead. For routine pieces one direction is enough.
+
+- **A draft** is the first viewport and one more section, in the tokens of its variant. Nothing else is styled before a direction is confirmed.
+- **One file per variant:** `website-builder/direction/<page>-a.md`, `<page>-b.md`, `<page>-c.md`, each with `confirmed_by` empty.
+- **Drafts stay off published pages.** In a code project they are local files or a branch; on a builder site a draft page that is deleted after the choice.
+- **Compare, then let the user choose.** Run `slop-lint --direction <variant file>` on each draft and `render-check <draft URL> --direction <variant file>` (in `site-verify`). Both report that the direction is not confirmed, which is expected here. Do not polish the first draft through more prompting.
+- **After the choice:** rename the chosen file to `<page>.md`, enter who confirmed it and when, and delete the other variant files and drafts.
 
 ## When there is no brand profile
 
-- Ask for it, or run the `site-brand` skill.
-- If you were told to proceed anyway: write `Brand (assumed): …` and keep everything neutral and reversible. Do not invent facts, claims, logos or colors that look like a real brand's.
+- Mode `build` or `brand: none` in the setup: write the offer line, the style position and the skeleton. Leave character, world, moment and signature empty. The tokens are the neutral set (`plain-css.md` in `site-design`, or the framework's defaults). The user confirms as usual.
+- Otherwise ask for the profile, or run the `site-brand` skill.
+- If you were told to proceed anyway: write `Brand (assumed): …` on the line "Assumed" of the direction and keep everything neutral and reversible. Do not invent facts, claims, logos or colors that look like a real brand's.
 
 ## When the piece names no product
 
-Mock or demo: assume one specific, plausible product with a particular world and write `Product (assumed): …` so it can be overruled. Do not default to a generic software product. The assumption must fit the features being kept.
+Mock or demo: assume one specific, plausible product with a particular world and write `Product (assumed): …` on the line "Assumed" of the direction so it can be overruled. Do not default to a generic software product. The assumption must fit the features being kept.
 
 ## Category-typical, not template
 

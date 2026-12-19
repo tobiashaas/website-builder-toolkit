@@ -10,6 +10,14 @@ Decides which pages exist, what each one is for and how they connect, before any
 
 Output: `website-builder/structure.md` from [template.md](template.md) (create the folder if it is missing), plus the inventory from step 1.
 
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, stack, language, the address of the site, and under "Steps" the first open box, which is the next step. What it lists as out of scope is not worked on; a check that depends on it is reported as open. No setup file: go on if the request is one clear task; if the scope is open, ask the user to start `site-wizard`.
+2. Read `website-builder/brand.md`, unless the setup says `brand: none`. If it names a `source_of_truth`, run `site-brand` mode C first. No profile: ask whether to create one with `site-brand`; never invent brand values.
+3. Read the direction of the piece when it exists: `website-builder/direction/<page>.md`. It is confirmed when `confirmed_by` names a person.
+4. Before reading or changing the site, its markup or its CSS, load the stack skill for what the setup names: `site-acss`, `site-etch`, `site-bricks`.
+5. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. A skill that only helps inside another step ticks nothing.
+
 ## Prohibitions
 
 - Do not invent search demand, audiences or offers. Demand comes from data the user provides (Search Console, a keyword tool) or is marked as an assumption; offers come from the brand profile.
@@ -105,9 +113,10 @@ For each type decide: post type or page, template, fields, taxonomies, relations
 - [ ] Every menu item has a page; every page is within three clicks; no orphans in the new inventory.
 - [ ] Every changed URL has exactly one 301; no chains.
 - [ ] Open decisions are listed with who decides.
+- [ ] The user confirmed the structure: `status: confirmed`, `confirmed_by` and `confirmed_at` are filled in `structure.md`.
 
 Then hand over to `site-direction`, one page at a time, starting with the page that has the most traffic or the highest commercial value.
 
 ## Sources
 
-Category-typical layouts and labels help the first impression (prototypicality, see `docs/EVIDENCE.md`). The rest is craft judgment from relaunch practice: one role per page, one leading page per topic, structure before content in migrations.
+Category-typical layouts and labels help the first impression (prototypicality, see `docs/EVIDENCE.md` in the toolkit's repository). The rest is craft judgment from relaunch practice: one role per page, one leading page per topic, structure before content in migrations.

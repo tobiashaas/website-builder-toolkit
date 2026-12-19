@@ -6,7 +6,12 @@ license: CC-BY-4.0
 
 # Brand profile
 
-The profile is the single source of truth for one brand. Every design and copy decision in the design and copy skills traces back to it, and `slop-lint --brand` (in the `site-audit` skill) checks against its front matter. Template: the brand profile (template in the `site-brand` skill).
+The profile is the single source of truth for one brand. Every design and copy decision in the design and copy skills traces back to it, and `slop-lint --brand` (in the `site-audit` skill) checks against its front matter. Template: [template.md](template.md).
+
+## Start
+
+1. Read `website-builder/setup.md` (in the project root; for a builder site in its local working folder): mode, language, and under "Steps" the first open box, which is the next step. No setup file: go on. The profile is saved as `website-builder/brand.md` in either case.
+2. When the step is done, tick its box in `setup.md`, tell the user which step comes next and start it when the user says so. A step that cannot be finished stays open, with a line under it that says what is missing. Mode C run from another skill ticks nothing.
 
 ## Prohibitions
 
@@ -86,7 +91,7 @@ Run only when the user asks for it, usually at the end of a session. It turns wh
 2. **Filter.** Keep a correction only if an agent building a different page for this brand would make the same mistake. Then:
    - The profile already says it: the rule failed. Propose a stricter wording (a number, a token, "never") instead of a second rule.
    - The profile says the opposite: word the rule anyway, show it next to the line of the profile and let the user choose. If the rule wins, that line is rewritten; the two never stand side by side.
-   - When in doubt it is a rule of this brand. Only a rule that would also hold for a brand of the opposite character (a bug in every browser, a WCAG criterion) is a proposal for the toolkit (`SCOPE.md`) instead. List those separately.
+   - When in doubt it is a rule of this brand. Only a rule that would also hold for a brand of the opposite character (a bug in every browser, a WCAG criterion) is a proposal for the toolkit (`SCOPE.md` in its repository) instead. List those separately.
 
 3. **Word it.** One sentence at the level that would have prevented the mistake on the next, different piece:
 
@@ -125,7 +130,7 @@ Run only when the user asks for it, usually at the end of a session. It turns wh
 
 If the profile names a `source_of_truth`, it is a copy: write nothing, hand the approved rules to the owner of the source as a list.
 
-Method after `learn-taste` in [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT), see `CREDITS.md`.
+Method after `learn-taste` in [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT), see `CREDITS.md` in the toolkit's repository.
 
 ## After mode A or B
 

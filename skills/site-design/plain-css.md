@@ -2,7 +2,7 @@
 
 **Use this if** the output is hand-written HTML and CSS, a static site, a component library, or a project styled with Tailwind CSS (v3 config file or v4 CSS-first `@theme`). There is no builder to protect and no framework dashboard, so the token layer is yours to define and yours to keep honest. This is also where the generic AI look is most recognisable: Tailwind's defaults make purple gradients, `rounded-2xl` cards, `shadow-xl` and `hover:scale-105` one keystroke away. This adapter maps the core passes to CSS custom properties and Tailwind theme values and lists the class patterns that give generated pages away. References: MDN for CSS (<https://developer.mozilla.org/en-US/docs/Web/CSS>), Tailwind docs (<https://tailwindcss.com/docs>).
 
-Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). Translate them once into tokens (custom properties or the Tailwind theme). This adapter never supplies them; if no profile exists, work with a neutral token set and say so.
+Brand values (colors, fonts, scale, radius, voice) come from the project's brand profile (`website-builder/brand.md`, template in the `site-brand` skill). Translate them once into tokens (custom properties or the Tailwind theme). This adapter never supplies them. With `brand: none` in the setup, use the neutral token set below and tell the user so.
 
 ## Token layer
 
@@ -14,6 +14,37 @@ Brand values (colors, fonts, scale, radius, voice) come from the project's brand
 - **Fluid type: minimum and maximum in `rem`, maximum at most 2.5 times the minimum.** Viewport units don't grow with browser zoom, so a wider range stops text from reaching 200 % (WCAG 1.4.4).
   - Fix: `clamp(2rem, 1.5rem + 2.5vw, 4rem)`, not `clamp(1rem, 5vw, 4rem)`. Lint: `css/fluid-type-range`.
 - **Dark mode is a token swap,** not a second set of classes on every element: redefine the role tokens under `prefers-color-scheme` or a `data-theme` attribute, or use `light-dark()`.
+
+## Neutral token set
+
+For `brand: none`: no hue, no web font, nothing that could be taken for a brand. In a framework project the framework's own defaults take the place of this set.
+
+```css
+:root {
+  --color-surface: #ffffff;
+  --color-surface-alt: #f5f5f5;
+  --color-text: #1f1f1f;        /* 16.48:1 on surface, 15.12:1 on surface-alt */
+  --color-text-muted: #5c5c5c;  /* 6.69:1 and 6.13:1 */
+  --color-border: #8a8a8a;      /* edges of inputs and controls: 3.45:1 and 3.17:1 */
+  --color-line: #d9d9d9;        /* separators that carry no meaning */
+  --color-action: #1f1f1f;      /* no accent: the primary action is the text color */
+  --color-action-hover: #5c5c5c; /* white text on it: 6.69:1 */
+  --color-on-action: #ffffff;
+  --font-body: system-ui, sans-serif;
+  --space-2xs: 0.25rem; --space-xs: 0.5rem; --space-s: 0.75rem; --space-m: 1rem; --space-l: 1.5rem;
+  --space-xl: 2rem; --space-2xl: 3rem; --space-3xl: 4rem; --space-4xl: 6rem; --space-5xl: 8rem;
+}
+```
+
+The focus ring is `--color-text` with an offset of 2px, so that it also shows around the action. Other states (disabled, selected) use these roles; do not add a color.
+
+Shape, density and type contrast are not in the set. They follow the style position the user confirmed in the direction:
+
+| Axis | Token per stage |
+| --- | --- |
+| Shape | `--radius`: `sharp` 0, `soft` 6px, `round` 14px |
+| Density | vertical padding of a section: `dense` `--space-2xl`, `regular` `--space-3xl`, `airy` `--space-4xl` |
+| Type contrast | largest font size at 1280 px wide, with body text at 1rem: `flat` 2rem, `medium` 3rem, `strong` 4rem. A fluid size is measured at that width, not at its maximum |
 
 ## Subtract
 
@@ -38,7 +69,7 @@ Brand values (colors, fonts, scale, radius, voice) come from the project's brand
 - **Neutrals carry the page.** Tint neutrals slightly toward the brand hue instead of default `gray-*` / `slate-*`.
 - **Contrast is computed.** Body text at least 4.5:1, large text and meaningful graphics at least 3:1. Light tints are backgrounds, not text colors on white.
 - **No pure `#000` text on pure `#fff`** for long reading; use the darkest neutral token.
-- **Borders, separators and states also work in forced colors.** Windows High Contrast removes `box-shadow` and gradient backgrounds. An input edge or a selected state carried only by a shadow or a background image disappears.
+- **Borders, separators and states also work in forced colors.** Windows High Contrast removes `box-shadow` and gradient backgrounds. An input edge or a selected state carried only by a shadow or a gradient disappears.
   - Fix: a real `border` or `outline`, or one under `@media (forced-colors: active)` with a system color (`CanvasText`, `ButtonText`, `Highlight`).
 - **`contrast-color()` only where the background is unknown while you write the CSS** (picked in the CMS or by the user). It returns only black or white, so a fixed brand surface keeps the text color from the profile. The specification asks browsers only for the contrast of large text (3:1); measure the rendered pair.
   - Fix: a static text and background pair first, then the function inside `@supports (color: contrast-color(red)) { … }`. With `var()` inside, a `color` line above it does not work as a fallback (lint `css/contrast-color-fallback`).
@@ -72,7 +103,7 @@ No framework rules here; apply `site-copy`, its language file (`de.md` or `en.md
 
 - **Grid when the parent owns the columns,** flex for content-sized rows that wrap. Children of a grid carry no width hacks.
 - **Mobile-first:** base styles are the stacked layout; columns arrive at a breakpoint (`md:grid-cols-2`, or `@media (width >= 48rem)` in CSS). No `max-width` queries that undo a desktop layout.
-- **Not every section is centered.** A page of centered hero, centered three-card row, centered CTA is the template look. Use alignment and asymmetry from the direction.
+- **Not every section is centered.** A page of centered hero, centered three-card row, centered CTA is the template look. Take the layout of each section from the skeleton of the direction.
 - **No three equal cards as the default answer** to every content group. Choose the layout from the content (list, table, split, single statement).
 - **Logical properties in plain CSS** (`margin-inline`, `padding-block`, `max-inline-size`).
 - **Container queries** for components that live in different widths.
@@ -82,7 +113,7 @@ No framework rules here; apply `site-copy`, its language file (`de.md` or `en.md
 - **No `rounded-2xl` (or larger) on everything.** One radius token for the brand; inner radius smaller than outer radius on nested elements.
 - **No `shadow-xl` / `shadow-2xl` on resting cards.** Elevation means something: a border or a subtle shadow at rest, more only for overlays.
 - **States for every interactive element:** hover, `focus-visible` (visible ring with sufficient contrast), active, disabled, loading. `outline-none` without a replacement focus style is a defect.
-- **Hit targets at least 44 by 44 px** for touch.
+- **Hit targets at least 44 by 44 px** for touch (toolkit rule; WCAG 2.5.8 asks for 24 px). Links inside a sentence are exempt. Detail: `site-accessibility`, checklist 2.5.8.
 - **Images have `width`/`height` or `aspect-ratio`,** `alt`, `loading="lazy"` below the fold, and `srcset`/`sizes`.
 - **The largest image of the first viewport gets `fetchpriority="high"` and no `loading="lazy"`.** At most two images per page carry `fetchpriority="high"`. Images that sit in the first viewport but start hidden (carousel slides, mega menu) get `fetchpriority="low"`. Images below the fold get `loading="lazy"` and no `fetchpriority`.
   - Lint: `perf/lazy-high-priority`; on the rendered page `render-check` reports `image-priority`.

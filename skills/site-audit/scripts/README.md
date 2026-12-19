@@ -111,14 +111,14 @@ Looked up in the current folder, or passed with `--config`. All keys are optiona
 }
 ```
 
-- `rules`: per-rule severity override: `off`, `info`, `warn`, `error`. The findings of the engine itself (`file/minified-skipped`, `file/unknown-directive`, `file/read-error`) take the same overrides.
+- `rules`: per-rule severity override: `off`, `info`, `warn`, `error`. The findings of the engine itself (`file/minified-skipped`, `file/unknown-directive`, `file/read-error`, `direction/not-confirmed`) take the same overrides.
 - `ignore`: globs relative to the current folder (`*`, `**`, `?`).
 - `brand`, `direction`: resolved relative to the config file.
 - `thresholds`: `pxDistinct` (distinct px values before `css/px-sprawl`), `important` (`!important` count before `css/important-overuse`), `rounded` (`rounded-2xl/3xl` uses before `tailwind/rounded-overuse`), `glowBlurPx` (minimum blur for `design/glow-shadow`), `scaleMax` (largest accepted hover scale), `scrollReveal` (elements animated in on scroll before `design/scroll-reveal`), `trackingEm` (letter-spacing that counts as wide for uppercase).
 
 ## Brand profile front matter
 
-`--brand` reads the YAML front matter (between the first two `---` lines) of a brand profile such as `the brand profile template (`site-brand` skill, `template.md`)`. The parser understands a small YAML subset: `key: value`, nested maps by indentation, `- item` lists, `[a, b]` lists and `{ key: value }` maps on one line or over several, `>` and `|` block scalars, quoted strings and `#` comments. A `#` after a blank starts a comment unless it stands inside quotes; a value that itself is `#` plus hex digits (an unquoted `hex: #1E4D3A`) stays a value. Empty values switch the matching rule off.
+`--brand` reads the YAML front matter (between the first two `---` lines) of a brand profile, such as the template of the `site-brand` skill (`template.md`). The parser understands a small YAML subset: `key: value`, nested maps by indentation, `- item` lists, `[a, b]` lists and `{ key: value }` maps on one line or over several, `>` and `|` block scalars, quoted strings and `#` comments. A `#` after a blank starts a comment unless it stands inside quotes; a value that itself is `#` plus hex digits (an unquoted `hex: #1E4D3A`) stays a value. Empty values switch the matching rule off.
 
 Nothing in the front matter is dropped silently. The run ends with exit 2 and a message that names the file and the line, key or value when
 
@@ -164,6 +164,8 @@ claims_never: ["100 % Verfügbarkeit"]
 
 `--direction` reads `style:` from the front matter of a direction file (`site-direction` skill, `template.md`). A brand profile may carry the same block as a site-wide default; the direction file wins axis by axis. An axis the direction leaves empty comes from the brand profile; with no axis in either, the `direction/*` rules are skipped with a note. An unknown stage is a usage error (exit 2).
 
+A direction file with an empty or missing `confirmed_by` is reported once as `direction/not-confirmed` (warn), at the line of that key: nobody has confirmed it yet. Its style position is still checked, so that the rough drafts of variants can be compared before the user chooses.
+
 | Axis | Stages | Checked by |
 | --- | --- | --- |
 | `shape` | `sharp` \| `soft` \| `round` | `direction/shape`: literal corner radius above 2 px (`sharp`) or 10 px (`soft`) in `border-radius` and `--*radius*` properties; percentages, `var()`, `calc()` and tokens named full, pill, round or circle are skipped; `round` has no upper bound |
@@ -196,11 +198,13 @@ Markdown, plain text, HTML, Vue, Svelte, PHP and JSON files are checked at any l
 
 Copy rules switch their word lists with the language: German files get the German hype words and stock phrases, English files the English ones.
 
-In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet. A mark opens or closes such a span only with a non-space character on its inner side and no letter or digit on its outer side, and `**…**` is read before `*…*`: two bold labels on one line, a gender star or an inch mark (`24"`) do not turn the text between them into a mention. `brand/*` rules have no such exemption.
+In Markdown and plain text, words in quotes or emphasis and lines that list several tells (`supercharge, seamless, unlock`) count as mentions, not use, so docs about tells stay quiet. A mark opens or closes such a span only with a non-space character on its inner side and no letter or digit on its outer side, and `**…**` is read before `*…*`: two bold labels on one line, a gender star or an inch mark (`24"`) do not turn the text between them into a mention. `brand/*` rules have no such exemption. Neither has a file inside a `website-builder/copy/` folder, where `site-copy` saves copy: there a line in quotes or in bold is copy.
+
+`copy/marked-placeholder` holds in quotes and emphasis too, and finds a placeholder that a formatter wrapped over several lines. One that is never closed, and one in inline code or a code fence, is not reported.
 
 ## Rules
 
-<!-- slop-lint-disable copy/sparkle-emoji: the table quotes the emoji that the rule flags -->
+<!-- slop-lint-disable copy/sparkle-emoji copy/marked-placeholder: the table quotes the emoji and the placeholders that the rules flag -->
 <!-- RULES:START -->
 | Rule | Severity | Needs | Flags | Fix |
 | --- | --- | --- | --- | --- |
@@ -232,6 +236,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `copy/numbered-label` | warn | core | Numbered labels ("01 / Service", "02 · Delivery") on content that has no order. | Drop the numbers. Keep them only where the reader does the steps in that order. |
 | `copy/greeting-headline` | warn | core | Greeting as a headline ("Welcome back"). | Lead with the most useful information or the next action, not a greeting. |
 | `copy/placeholder-content` | error | core | Placeholder content left in. | Replace with real content from the brand profile or the user; never ship filler names or numbers. |
+| `copy/marked-placeholder` | warn | core | Marked placeholder still open ([TEXT: …], [FACT: …] or [ALT: …]). | Replace it with approved content from the brand profile or the user, or list it in the report as open. |
 | `copy/unsourced-social-proof` | warn | core | Social proof claim without a visible source. | Use only numbers listed in the brand profile facts, with source; otherwise remove the claim. |
 | `copy/emoji-in-ui` | warn | core | Emoji in a heading, button, link or label. | Remove the emoji; use an icon from the project icon set if the element needs one. |
 | `copy/sparkle-emoji` | warn | core | Sparkle emoji (✨), the signature of generated copy. | Delete it. |
@@ -267,7 +272,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `tailwind/arbitrary-value` | warn | --adapter tailwind | Arbitrary px value in a utility (e.g. p-[13px]). | Use the theme scale; extend the theme if the value is a real, repeated need. |
 | `tailwind/uppercase-tracking` | warn | --adapter tailwind | uppercase combined with tracking-wide*. | Use sentence case; if uppercase is required, drop the wide tracking. |
 <!-- RULES:END -->
-<!-- slop-lint-enable copy/sparkle-emoji -->
+<!-- slop-lint-enable copy/sparkle-emoji copy/marked-placeholder -->
 
 Regenerate this table with `node <skills>/site-audit/scripts/slop-lint.mjs --list-rules --format md`.
 

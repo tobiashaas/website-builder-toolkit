@@ -3,19 +3,19 @@
 Terms the toolkit's skills share. Use them as defined; flag a new meaning instead of stretching an old one.
 
 **Data folder**
-`website-builder/` in the project (or in a local working folder for builder sites): setup, brand profile, directions, audits, handoffs, reports, screenshots.
+`website-builder/` in the project (or in a local working folder for builder sites): setup, brand profile, structure, directions, copy, audits, handoffs, reports, screenshots. The tree is in `site-wizard`.
 
 **Source of truth**
 Where a brand's binding rules live when that is not `brand.md` itself (a wiki, an Obsidian vault, a design system). The profile then is a generated copy that `site-brand` checks against the source before use.
 
 **Setup file**
-The project's `website-builder/setup.md`, written by `site-wizard`: mode, brand, stack, language, pieces in this run, what is out of scope. Every skill reads it first.
+The project's `website-builder/setup.md`, written by `site-wizard`: mode, brand, stack, language, pieces in this run, what is out of scope, and under "Steps" the skills of the mode in order. Every skill reads it first, ticks its step when done and names the next.
 
 **Mode**
-What a run covers: full website, design only, copy only, build only (no branding, no copy), anti-slop check, or design tool first.
+What a run covers: full website, structure or relaunch, SEO, design only, copy only, build only (no branding, no copy), anti-slop check, or design tool first. The skills of each mode are listed in `site-wizard`.
 
 **Placeholder**
-Marked stand-in text like `[TEXT: headline about …]`, used when copy is out of scope or no brand exists. Never invented copy that looks final.
+A marked stand-in for content that is missing, never invented content that looks final. Three forms: `[TEXT: headline about …]` for copy that is out of scope or not written yet, `[FACT: number of locations]` for a fact nobody has confirmed, `[ALT: what the image shows]` for an alt text nobody can write without seeing the image. Lint reports each one that is still open (`copy/marked-placeholder`).
 
 **Brand profile**
 The project's `website-builder/brand.md`, created with `site-brand` from the template. The single source of truth for colors, type, shape, imagery, motion stance, voice, banned words, facts and claims never to make.
@@ -35,7 +35,7 @@ What a page is for, chosen by the reader's intent: offer, product, guide, glossa
 Pillar: top topic with a real hub page. Cluster: a group of at least three pages inside a pillar, led by one leading page. Navigation, breadcrumbs and sibling links follow from these levels.
 
 **Direction**
-Five lines (offer, character, world, moment, signature) plus one concept sentence, written by `site-direction` and confirmed by a person before styling starts.
+Five lines (offer, character, world, moment, signature) plus one concept sentence, written by `site-direction` and confirmed by a person before styling starts. Confirmed means: `confirmed_by` in its front matter names that person.
 
 **Style position**
 Where a piece sits on five measurable axes: density, type contrast, shape, color budget, imagery. One stage per axis, set in the direction (or site-wide in the brand profile) and checked by lint and on the render.
@@ -51,7 +51,7 @@ The one sentence in the direction every later choice is checked against. It must
 The place, material or work a brand belongs to. Neutrals and accent are derived from it. It does not have to appear as a picture.
 
 **Skeleton**
-Sections, components and tokens in use, written with the direction and confirmed with it.
+The sections of a piece in order, each with its components, its layout and the tokens in use, written with the direction and confirmed with it.
 
 **Pass**
 One step of `site-design` (spacing, color, icons, copy, type, layout, details, moment, motion), finished across the whole piece and checked before the next.
