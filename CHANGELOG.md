@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.0 (2026-12-20)
+
+A check for a site that moved to another host, builder or theme, or was rebuilt to look as before. Every other check can pass on the new page while a margin, a background or a line height changed, since none of them breaks a rule. Tested on a fictional site of three pages rebuilt in a builder that renames classes and files, with faults planted in the move, and on a build in Etch Studio.
+
+`render-check`
+
+- New option `--compare <old-url>` (check `compare`): the page and its old rendering, loaded the same way at every tested width, compared element by element. Elements are paired by tag and the classes both pages use, in document order, so a class a builder adds or renames does not break the pairing. Compared are 95 computed properties, the box and the element's own text, and the pixels of each pair from its own corner, so what only moved is not counted again. A difference a child inherits is reported at the parent; parts only one page has are listed at their outermost box; the boxes that moved are one finding per width.
+- Each finding about other styles says whether it shows: `it looks the same`, `it looks different`, `it is the old picture moved 1 px up`, `it is not drawn at this width`. A change counts where it paints: the content it passes on, the content of an element whose background, opacity, transform or filter changed, `::before` and `::after`, 3 px beyond the box, as far as a changed shadow reaches, and the list marker beside a list item. A builder's reset that sets another line height on a button reads as a 1 px move, not as a broken page.
+- Areas that look different are listed only where no difference in styles or text explains them: another image file, a changed svg drawing. On the test site the areas left were the two planted ones, a logo and a photo; without this rule, each page would list dozens of areas that a changed style already names. With a report folder, `old-<width>.png` and `compare-<width>.png` (the new page faded, every difference tinted and framed) are written next to the screenshot.
+- Elements with the same difference are one finding that says how many more there are: on one page of the test, 16 notes with one and the same new color are one finding.
+- The other checks run on the old page too. A finding of the new page ends with `[also in the old page]`, or with `[in the old page: …]` and the old finding when the old page had it another way; what only the old page had is listed once. In the test this told what the old site already had (small footer links, long lines, a map wider than the screen) from what the move brought (pale notes, a focus ring the color of its ground). At an element, a renamed file counts as the same. A run takes about twice as long.
+- New option `--measure-style`: the style position a page renders, the stage per axis with the numbers behind it, for any address and without a direction file. It is how `site-direction` turns references into stages.
+- `nav-current` also reports a navigation that marks another page as current while the link to this page has no mark, and a second link marked as the current page. Before, a second mark went unreported, and a mark on the wrong link was reported only as a missing one.
+
+Skills
+
+- `site-direction`: a new step, References. The user names two to four sites they like the look of, with one thing they like and one they do not; each is measured with `render-check --measure-style` (or judged by eye) and turned into stages. Where the references agree, that stage is the proposal. References give stages and words for taste; no layout, copy, image, color, font or signature is copied from them. The direction template has a section for them, and `GLOSSARY.md` an entry.
+- `site-verify`: a Move checklist: `render-check --compare` on every page at the full set of widths, each finding fixed or listed with its reason; by hand, the states the comparison does not see (hover, focus, menus, dialogs) and the head of both pages.
+- `site-etch`: CSS that moves into class records keeps its order. Etch Studio publishes the records in the order they were created, so a modifier created before its block lost to it at the same specificity. A new section lists what an Etch Studio build runs into and the tab's skills do not say: a `title` inside an inline svg replaces the page title; braces in text are read as expressions and backslashes are removed, in the head too; an uploaded `.js` file does not run from `<script src>`; comparisons in attribute expressions render nothing; and Etch's reset and defaults change a ported page.
+
 ## 0.11.0 (2026-12-20)
 
 Two test runs, each a fictional restaurant site of six pages built by following the skills and checked with the scripts and a fresh reviewer: one in Etch Studio with Automatic.css, one designed in Paper and built in plain CSS. What the runs found missing or wrong is fixed here.

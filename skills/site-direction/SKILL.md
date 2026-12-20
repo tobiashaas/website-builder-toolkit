@@ -1,10 +1,10 @@
 ---
 name: site-direction
-description: "Write the design direction and skeleton for a page, screen or campaign and get it confirmed before anything is styled. Use at the start of a design or redesign, after an audit with many tells, or when the user wants options."
+description: "Write the design direction and skeleton for a page, screen or campaign and get it confirmed before anything is styled. Use at the start of a design or redesign, after an audit with many tells, when the user wants options, or when the user names sites whose look they like."
 license: CC-BY-4.0
 ---
 
-<!-- last-reviewed: 2026-11-17 -->
+<!-- last-reviewed: 2026-12-20 -->
 # Direction
 
 Composes with: `site-brand` (the profile it reads), `site-audit` (findings it responds to), `site-design` (runs after it).
@@ -36,6 +36,16 @@ Then one **concept sentence** that every later choice is checked against. Two te
 1. **Does it survive the next state?** Walk it through empty, in use and done. A concept that only works on the first frame is a poster.
 2. **Does it rule something out?** If it only justifies what you already wanted, it filters nothing.
 
+## References
+
+Taste is easier to show than to describe. When the brand profile sets no style position, ask the user for two to four references: sites or pages they like the look of, from anywhere (a design gallery such as Refero, a shop they buy from, a site in another trade). For each, ask for one thing they like and one they do not.
+
+1. **Measure each one:** `render-check <reference-url> --measure-style --widths 1280 --no-out` (in `site-verify`) prints the stage the page renders on each axis of the style position (below), with the numbers. Only those lines matter here; the findings about someone else's site are not yours to fix. A gallery screenshot is measured on the live page it shows. A reference that cannot be loaded (a page behind a login, a picture) is judged by eye against the table and marked "judged".
+2. **Translate the likes into stages:** "lots of room" is a density, "big headlines" a type contrast, "almost square buttons" a shape. A like that no axis holds (a kind of photo, a typeface) is a note for the five lines, to be met with the brand's own material.
+3. **Propose the stages:** where the references agree on an axis, that stage is the proposal; where they differ, ask which the user means, or show both as variants.
+
+References give stages and words for taste. Nothing is copied from them: no layout, copy, image, color, font or signature. Those come from the brand profile and the job of the piece. Write each reference into the direction under "References" (template), with what is taken and what is not.
+
 ## Style position
 
 The five lines say what the piece is. The style position says how it looks, in stages that can be measured. Set one stage per axis and write next to it what it rules out on this piece.
@@ -57,7 +67,7 @@ Motion is not an axis here. It comes from the brand profile (`motion`).
 - **Check on the render:** `render-check <url> --direction website-builder/direction/<page>.md` (in `site-verify`) measures all five axes from computed values and reports what lies outside the confirmed stage (`style-position`). This is the check that counts, also where radius and type scale come from framework variables.
 - **Check while writing CSS:** `slop-lint --direction website-builder/direction/<page>.md` reports literal corner radii and font sizes above the stage (`direction/shape`, `direction/type-contrast`).
 
-For variants, begin from [starting-points.md](starting-points.md), unless the brand profile already sets the position.
+With references, start from where they agree. Without them, and for variants, begin from [starting-points.md](starting-points.md), unless the brand profile already sets the position.
 
 ## Where it goes
 

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare: the old page</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f1d1a; background: #f6f3ee; }
+  .band { padding: 32px 24px; background: #f6f3ee; color: #1f1d1a; }
+  .band--dark { background: #23324a; color: #f6f3ee; }
+  .flush { margin: 0; }
+  .lead { margin-top: 24px; font-size: 20px; }
+  .note { font-size: 14px; }
+  .card { border: 1px solid #8a8174; border-radius: 8px; padding: 16px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+  .top { display: flex; align-items: center; gap: 12px; padding: 12px 24px; }
+  .tag { box-sizing: border-box; height: 32px; padding: 6px 12px 0; border: 1px solid #8a8174; font-size: 14px; line-height: 18px; }
+  .menu { box-sizing: border-box; height: 32px; padding: 0 12px; border: 1px solid #8a8174; background: none; color: inherit; font: inherit; font-size: 14px; line-height: normal; }
+  @media (min-width: 768px) { .menu { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <svg class="logo" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#b8862b"/></svg>
+  <span class="tag">Open today</span>
+  <button class="menu" type="button">Menu</button>
+</header>
+<main>
+  <section class="band intro">
+    <h1>Opening hours</h1>
+    <p class="lead flush">We bake from six in the morning.</p>
+    <p>Order by Friday for a Saturday cake.</p>
+    <p class="note">Closed on public holidays.</p>
+  </section>
+  <section class="band band--dark">
+    <h2>Visit</h2>
+    <p>Two steps at the front door, or the ramp from the car park.</p>
+  </section>
+  <section class="band">
+    <div class="card">
+      <h2>Bread</h2>
+      <p>Rye, spelt and white, from Tuesday to Saturday.</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

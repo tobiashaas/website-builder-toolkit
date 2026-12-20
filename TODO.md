@@ -1,6 +1,6 @@
 # Roadmap and open work
 
-State after 0.11.0 (2026-12-20). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
+State after 0.12.0 (2026-12-20). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
 
 ## Next
 
@@ -43,7 +43,6 @@ Scripts
 
 - [ ] `render-check --direction`: tell status colors from brand colors (read the brand profile's palette); weigh hue families by area; tell photos from illustrations.
 - [ ] `slop-lint`: `direction/shape` for Tailwind classes (`rounded-*`) and for values behind `var()`; it reports radii above the stage only, and `direction/type-contrast` exists for `flat` and `medium` only, so a too small headline passes with `strong`.
-- [ ] Script that renders a reference URL and prints its style position.
 - [ ] `render-check --css-effect`: judge state selectors (`:hover`, `:focus-visible`) by forcing the state through the DevTools protocol; read stylesheets from other origins; run over a list of URLs and report only what is redundant on all of them, and rules that match on none.
 - [ ] `render-check` `nav-fit`: measure with text at 200 % as well.
 - [ ] `render-check`: layout checks beyond reflow: overlapping elements, clipped text, empty bands at wide viewports.
