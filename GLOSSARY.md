@@ -44,6 +44,9 @@ _Avoid_: style, look, theme (they name a feeling, not a measurable stage)
 **Starting point**
 A named style position that variants begin from, chosen by the material the brand has, not by its industry. Never the result: at least one axis moves for the brand.
 
+**Reference**
+A site or page the user likes the look of, measured with `render-check --measure-style` (or judged by eye) to turn taste into stages of the style position. It gives stages and words, nothing else: no layout, copy, image, color, font or signature is copied from it.
+
 **Concept**
 The one sentence in the direction every later choice is checked against. It must survive the next state and rule something out.
 

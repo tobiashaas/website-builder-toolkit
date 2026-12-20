@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare: the page after the move</title>
+<!-- The same page after a move to a builder: the rules came over in another order, the note was lost, a word in the
+     text changed, the builder added a class to the card and a wrapper inside it. Two changes only the pixels show: the
+     logo is drawn in the text color, and the label of the tag sits 1 px higher in a box of the same size. The menu
+     button has another line height; from 768 px it is hidden in both pages. -->
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f1d1a; background: #f6f3ee; }
+  .band--dark { background: #23324a; color: #f6f3ee; }
+  .band { padding: 32px 24px; background: #f6f3ee; color: #1f1d1a; }
+  .lead { margin-top: 24px; font-size: 20px; }
+  .flush { margin: 0; }
+  .note { font-size: 14px; }
+  .card { border: 1px solid #8a8174; border-radius: 8px; padding: 16px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+  .top { display: flex; align-items: center; gap: 12px; padding: 12px 24px; }
+  .tag { box-sizing: border-box; height: 32px; padding: 5px 12px 0; border: 1px solid #8a8174; font-size: 14px; line-height: 18px; }
+  .menu { box-sizing: border-box; height: 32px; padding: 0 12px; border: 1px solid #8a8174; background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.15; }
+  @media (min-width: 768px) { .menu { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <svg class="logo" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="currentColor"/></svg>
+  <span class="tag">Open today</span>
+  <button class="menu" type="button">Menu</button>
+</header>
+<main>
+  <section class="band intro">
+    <h1>Opening hours</h1>
+    <p class="lead flush">We bake from six in the morning.</p>
+    <p>Order by Thursday for a Saturday cake.</p>
+  </section>
+  <section class="band band--dark">
+    <h2>Visit</h2>
+    <p>Two steps at the front door, or the ramp from the car park.</p>
+  </section>
+  <section class="band">
+    <div class="card brxe-k3j9">
+      <div class="stack">
+        <h2>Bread</h2>
+        <p>Rye, spelt and white, from Tuesday to Saturday.</p>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

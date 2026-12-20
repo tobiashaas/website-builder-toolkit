@@ -17,13 +17,15 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --color-
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --format json --no-out
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --widths 390,1280 --css-effect
 node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direction website-builder/direction/home.md
+node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --measure-style --widths 1280 --no-out
+node <skills>/site-verify/scripts/render-check.mjs https://new.example.com/menu/ --compare https://old.example.com/menu/
 ```
 
 | Option | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `--widths` | comma-separated CSS px | `320,390,768,1024,1280,1440,1920` (320 px is the WCAG 1.4.10 reflow minimum) | viewport widths; below 768 the page is emulated as a phone (`mobile: true`, touch, height 844) |
 | `--format` | `text`, `json` | `text` | output format |
-| `--out <dir>` | path | see below | folder for `report.md` and `<width>.png` |
+| `--out <dir>` | path | see below | folder for `report.md` and `<width>.png`; with `--compare` also `old-<width>.png` and `compare-<width>.png` |
 | `--no-out` | flag | | write no files, even inside a project |
 | `--reduced-motion` | flag | off | emulate `prefers-reduced-motion: reduce`; animations that still run become errors |
 | `--color-scheme` | `light`, `dark` | `light` | the `prefers-color-scheme` the page is rendered with. It is set by the run and never taken from the machine; a page with a dark variant gets a second run with `dark` |
@@ -32,10 +34,12 @@ node <skills>/site-verify/scripts/render-check.mjs https://example.com/ --direct
 | `--timeout` | seconds | `30` | how long the page may take to answer. Without an answer by then the run ends with a `load` error and the normal report; the widths after that one are not tried and are listed in its `alsoAt` |
 | `--chrome <path>` | path | auto | browser binary; `CHROME_PATH` works too |
 | `--direction <file>` | path to a confirmed direction | none | also measure the style position from the file's front matter on the render (check `style-position`); axes the file leaves empty come from `website-builder/brand.md` |
+| `--measure-style` | | off | also print the style position the page renders, the stage per axis with the numbers behind it, without a direction: for references (`site-direction`). See below |
 | `--layout-shift` | flag | off | load the page once more without cache on slow 4G (and a four times slower processor on phones), scroll through it and report what moved (check `layout-shift`); at the tested widths closest to 390 and 1440 px. Adds 15 to 40 s per width |
 | `--long-content` | flag | off | add one long word to every text in turn and report where it no longer fits (check `long-content`). Adds up to 10 s per width |
 | `--css-effect` | flag | off | also report declarations that change nothing (check `css-no-effect`), in every stylesheet of the page that is not framework or core |
 | `--css-only <pattern>` | text, comma-separated | | like `--css-effect`, but only for stylesheets whose URL or `<style#id>` contains the pattern; a named framework stylesheet is checked too |
+| `--compare <old-url>` | http(s) address | | also compare the page with its old rendering, element by element and pixel by pixel, at every tested width (check `compare`): after a move to another host, builder or theme. Loads both pages once more per width, and runs the other checks on the old page too, so a run takes about twice as long |
 
 Without `--out`, files go to `website-builder/reports/<YYYY-MM-DD>-<slug>-render/` when a `website-builder/` folder exists in the current directory or a parent (same convention as the other scripts); otherwise nothing is written. The date is the local date, the slug is host and path of the page.
 
@@ -69,11 +73,12 @@ Per width, on a fresh tab:
 | `image-priority` | error, warn | the largest `img` in the first viewport (at least 15 % of it, a stand-in for the LCP image) has `loading="lazy"` (error) or no `fetchpriority="high"` (warn); more than two images with `fetchpriority="high"` (warn). CSS background images are not considered |
 | `image-upscaled` | warn | a raster `img` drawn more than 1.15 times larger than its file (the width descriptor of the `srcset` candidate the browser picked, in the `img` or a `<source>` of its `<picture>`, or the file itself), with `object-fit` taken into account; SVG and images under 32 px are left out. With `srcset`, the finding names the `sizes` that made the browser pick the small file. Where `object-fit: cover` fills a box of another shape, it names the drawn width instead: the files want the shape of the box |
 | `accessible-name` | error | link or button without text, `aria-label`, `aria-labelledby`, `title` or an `img alt` inside |
-| `nav-current` | warn / manual | a navigation links to the current page without `aria-current="page"` (warn; footers and logo, language and jump links are skipped; a query string on the page URL is ignored unless the link has one); the current link differs from its neighbors at most by color (manual) |
+| `nav-current` | warn / manual | a navigation links to the current page without `aria-current="page"` (warn; footers and logo, language and jump links are skipped; a query string on the page URL is ignored unless the link has one); the mark sits on a link to another page instead, or a second link has `aria-current="page"` as well (warn: a template that marks the same link on every page); the current link differs from its neighbors at most by color (manual) |
 | `nav-fit` | warn / manual | links of the navigation in the page header are cut off or overlap another link or button (warn), or run over several rows (manual, wrapping can be intended). Measured at normal text size; test 200 % by hand |
 | `target-size` | warn | `a`, `button`, `input`, `select`, `textarea`, `[role=button]` smaller than 24 × 24 CSS px (WCAG 2.5.8), and, in their own findings, smaller than the toolkit's hit area from `site-polish`: 44 × 44 px at widths below 1024 px, 40 × 40 px from 1024 px (checkboxes and radio buttons from 24 px, their label is the hit area). Inline links inside running text are exempt from both |
 | `viewport-meta` | error | `user-scalable=no` or `maximum-scale` below 2; warn when the tag is missing |
 | `console` | warn | exceptions, `console.error`, error log entries, failed requests and HTTP 4xx/5xx responses |
+| `compare` | warn / error / manual | with `--compare`: elements whose computed style, box or own text differs from the old page, parts that only one of the pages has, font faces that only one of them loaded, and areas whose pixels look different where no difference in styles or text explains them (warn); the old page or the page did not load at a width (error); more than 4000 elements on a page, pixels not compared or only down to 16000 px (manual). See below |
 | `load` | error/warn | navigation failed, no answer within `--timeout`, the document answered HTTP 400 or above (after 401, 403, 429 and 5xx nothing else is measured: often bot protection against headless Chrome), or no load event within 45 s. The status is the one of the document the navigation ends on, after every redirect and however the URL was spelled; after a redirect the finding names the final URL |
 
 The same finding at several widths is reported once, at the first width, with the other widths in `alsoAt`. Sizes may differ between the widths (fluid type); the first one is shown. Small targets with the same selector are one finding with their number and the smallest size.
@@ -114,6 +119,21 @@ Measures what the page renders against the stage confirmed per axis (`site-direc
 
 Type contrast and density depend on the viewport and are judged at one width only: the tested width closest to 1280 px, from 1024 px up. Shape, color budget and imagery are judged at every width.
 
+**Measured position (`--measure-style`).** The same measures, printed for any page as the stage each axis lands in, with the numbers behind it: for references a direction starts from (`site-direction`), or to see where a page stands before a direction exists. No direction file is needed and no finding is added. Measured at the tested width closest to 1280 px, from 1024 px up; without such a width at the widest one, and then without density and type contrast. For a reference, `--widths 1280` is enough.
+
+```
+style position, measured at 1280 px (stages as in site-direction):
+  density       airy          median section padding 120 px over 3 section(s)
+  type contrast strong        largest font size 72 px is 4.50 times body size 16 px (main > section > h1)
+  shape         round         median corner radius 14 px over 2 button(s) and input(s); 2 box(es) with rounded corners, median 14 px
+  color budget  two-families  2 hue families besides neutrals: #166534 (background of section > div.card > span.badge), #1d4ed8 (background of main > section > button.button)
+  imagery       –             photo or illustration: tell by the screenshot; main > section > img.hero-image covers 28 % of the first viewport
+```
+
+- Shape is the median radius of buttons and inputs that show a box (fill, border or shadow); boxes with rounded corners are counted beside them, square ones are not (page bands and images are square in every shape). Without such buttons and inputs, the boxes give the stage.
+- Imagery names the images that cover 10 % of the first viewport or more. Whether they are photos or drawings is not judged: the screenshot tells.
+- JSON output carries `stylePosition: { width, density, type_contrast, shape, color_budget, imagery }`, each with `stage` (`null` when not measured or not judged, with a `note`) and its numbers; `report.md` has a table "Style position, measured".
+
 ### `css-no-effect` (with `--css-effect`)
 
 The check reads the stylesheets the rendered page really loads. It leaves out the ones nobody on the project edits: WordPress core (`/wp-includes/`, `/wp-admin/`, core inline styles), plugins (`/plugins/`), the compiled Automatic.css (`/automatic-css/`, or a file named like `acss-framework.css` in a static export), files named `reset` or `normalize`, the Bricks theme and `node_modules`. Etch writes its core defaults (`:where([data-etch-element="…"])`, zero specificity, there to be overridden) into the project's own stylesheet; those rules are left out too and listed as "Etch core defaults". The report names what was checked and what was left out. `--css-only` overrides the choice.
@@ -132,6 +152,38 @@ For every declaration in those stylesheets the check removes it, compares the co
 - Up to 4000 declarations are tested per width; the first 80 findings are listed. JSON output carries `cssEffect: { sheets, skipped, tested, noEffect, unmatched, unchecked, capped }`.
 - The list of left-out stylesheets is a guess from paths and ids. If a stylesheet of the project lands in `skipped`, or a vendor one is checked, name the right ones with `--css-only`.
 
+### `compare` (with `--compare`)
+
+The check that proves a move: the page and its old rendering, loaded fresh in the same way at the same width, compared element by element. Every other check can pass on the new page while a margin, a background or a line height changed, because none of these breaks a rule. Typical causes: a builder that emits the rules in another order (a modifier before its block, at the same specificity), its reset and default styles, a class or wrapper it adds, a file that did not come along.
+
+- Both pages are scrolled through once, as for the other checks; then every animation that ends is finished and every endless one stopped at its start, and the elements of the body are read in document order.
+- Elements are paired by tag and the classes both pages use, as the longest common sequence in document order. A class that only one page has (added by a builder, or renamed) is left out of the pairing, so it still finds the partner. An element without a partner is listed once, at its outermost box: a missing section is one finding, with the number of elements inside it.
+- Compared per pair: 95 computed properties (box model, flex and grid, type, color, background, borders, shadows, transform, opacity, visibility, `content` of `::before` and `::after`), the box (position and size, more than 1 px off), and the element's own text. Colors are compared as the sRGB pixel they paint, so the same color in another notation is the same color. Of `font-family` only the first family is compared, of `background-image` not the file: a move often renames files.
+- A difference a child takes over from its parent (an inherited property with the same old and new value) is reported at the parent only, and a border or underline color that follows `color` is the difference in `color`, reported once.
+- A box changes size when anything inside it moves, so the boxes are one finding per width: how many moved, and the first of them that holds no other.
+- Elements with the same difference (the same styles changed in the same way and showing the same, or the same text) are one finding, at the first of them, ending with how many more there are: `the same in 6 more element(s): li.price (4), p.small (2)`. Up to three are named; more are counted by tag and the classes both pages use.
+- **Pixels.** Each page is also captured as one screenshot, with video, canvas and frames hidden and the text cursor transparent in both. Each paired element is compared where none of its children lies, from its own corner in each page: what only moved looks the same, and a difference is found in the element that paints it. An element that moved by a fraction of a pixel is painted a little differently: there a pixel counts as the same when its color lies within the colors one pixel around it in the other page. A color channel that differs by 8 of 255 or less counts as the same.
+- **Whether a difference in the styles shows.** Each finding about other styles ends with what the pixels say:
+
+  | Ending | Meaning |
+  | --- | --- |
+  | `it looks the same` | the difference does not show, or it only moves the element (the finding about boxes says where) |
+  | `it is the old picture moved 1 px up` | the content moved inside a box that stayed, by up to 3 px |
+  | `it looks different` | the pixels differ; `compare-<width>.png` shows where |
+  | `it is not drawn at this width` | no box in either page, such as a menu button that is hidden on wide screens |
+  | `it is drawn only in the old page`, `… only in the new page` | a box in one page only |
+  | `it lies outside the screenshot` | beside the page or below the compared height |
+
+  Counted are the element's own pixels, those of everything inside it that only differs by what it inherits from it, and the content of an element whose other background, opacity, transform, filter or blend mode makes it look different itself. The pixels of a `::before` or `::after` are those of its element. A change also counts up to 3 px beyond the element's box (the edge of a glyph, a box that ends between two pixels), as far as a shadow that changed reaches, and in the list marker beside a list item.
+- **What no style explains.** The remaining differences, in elements without other styles or text, are listed as areas: differences closer than 24 px are one area, named after the smallest element that holds all of it, with the number of pixels, the box, how far apart the colors are, and up to three elements inside that hold most of it. These are what no style carries: another image file, a changed svg drawing, a glyph that sits elsewhere. A small area that matches the old page moved by up to 3 px says so ("it is the old picture moved 1 px up"). An element's first area is one finding for all widths, listed at the first one with its numbers there; its second area is one with the second areas at the other widths.
+- **Which findings the old page has too.** The other checks run on the old page as well, at every width (not `css-effect` and `style-position`, which are about the new page). A finding of the new page that the old page has at the same element (its partner in the pairing) ends with `[also in the old page]`, one the old page has another way with `[in the old page: …]` and the old finding. So what the move broke stands apart from what was there before. A finding about no element (the console, the document) counts only when it is the same; addresses of the old host are read as those of the new one. At an element, which file an address names is not compared: a move often renames files. What only the old page has is listed after the comparison lines, once for all widths: `only the old page has, at 390, 1280 px: contrast error p.eyebrow …`. Each width line counts the old page's findings: how many there are, the same here, another way here, not here.
+- The pixels are compared down to 16000 px from the top. Something that moves by itself (a carousel, a ticker) can look different only because of the moment of the screenshot.
+- With a report folder (`--out`, or the data folder), `old-<width>.png` (the old page) and `compare-<width>.png` (the new page faded, what looks different tinted magenta, each area framed, also those a finding about styles or text explains) are written next to `<width>.png`; `report.md` shows them under "Compared with the old page".
+- Not compared: states (hover, focus, open menus and dialogs, what a click does), the `head` (title, description, social image, structured data: compare them in the source of both pages, or with `seo-check`), the content of an `iframe`, a `canvas` or a `video`. Shadow DOM and what an `svg` draws are compared as pixels only.
+- The first 40 differences in the styles, 40 in the text and 40 areas that look different, and 8 parts per page without a partner, are listed per width; the rest is summed up. JSON output carries `compare: { url, runs: [{ width, paired, old, new, styled, moved, text, onlyOld, onlyNew, height, pixels: { compared, areas, px, images }, oldChecks: { findings, same, other, gone } }] }`: `styled` and `text` count elements, `areas` the areas listed, `px` every pixel that looks different, `gone` holds the findings only the old page has (`oldChecks` is `{ failed }` when the old page did not load for its checks). A finding the old page has too carries `old: "same"`, or `old: "other"` with `oldSeverity` and `oldDetail`.
+
+A difference is not always a fault: a builder's reset can set another line height on a button whose box stays the same, and its label sits 1 px higher (`it is the old picture moved 1 px up`). Each one is fixed or explained.
+
 ## Output and exit codes
 
 Text output is grouped by width, then by check, and ends with a summary line:
@@ -149,7 +201,7 @@ render-check: 2 error(s), 0 warning(s), 1 manual check(s) at 2 width(s)
 
 A finding that shows at several widths is listed once, at the first, with `(also at …)`. A width without findings of its own therefore reads one of three ways: `no findings` (clean), `no further findings, N listed above also apply`, or `not measured` (the page did not load there; the summary line counts these widths).
 
-`--format json` prints `{ tool, version, url, [finalUrl], browser, level, colorScheme, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg, measured] }] }`.
+`--format json` prints `{ tool, version, url, [finalUrl], browser, level, colorScheme, reducedMotion, widths, outDir, summary: { error, warn, manual }, findings: [{ width, check, severity, selector, detail, alsoAt, [ratio, fg, bg, measured], [old, oldSeverity, oldDetail] }] }` (`old…` with `--compare`).
 
 After a redirect `url` stays the URL that was asked for and `finalUrl` is the one that was measured; the text output has a second line `redirected to <url>`, `report.md` a line `Redirected to: <url>`.
 
@@ -168,7 +220,7 @@ Serves the pages in `scripts/test/fixtures/` on a random local port: one with de
 ## Known limitations
 
 - Automated checks only. Keyboard, focus order, screen reader output, 200 % and 400 % zoom and text spacing need a person (`site-accessibility`).
-- One state per page: the load state after one scroll pass. Menus, dialogs, hover, focus and form errors are not opened.
+- One state per page: the load state after one scroll pass. Menus, dialogs, hover, focus and form errors are not opened. `--compare` compares that one state too.
 - Contrast leaves out `text-shadow`, text over other text, the colors of `::first-letter` and `::first-line`, and text inside an SVG. The paint stack is read under the middle of the element only. What a pseudo-element draws is seen when its element is an ancestor of the text or lies under the middle of it, not otherwise.
 - The pixels are read once per width, with the text a quarter down the screen. A background that stays in place while the page scrolls is measured at that one position.
 - One color scheme per run. A dark variant that a switch on the page turns on is a state, and states are not opened.

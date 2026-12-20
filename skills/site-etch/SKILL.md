@@ -4,7 +4,7 @@ description: "Toolkit rules for sites built with Etch (Etch for WordPress or Etc
 license: CC-BY-4.0
 ---
 
-<!-- last-reviewed: 2026-12-19 -->
+<!-- last-reviewed: 2026-12-20 -->
 # Etch
 
 **Use this if** the site is built with Etch: Etch for WordPress or Etch Studio. Both are scripted through the same `etch.*` API from a connected tab.
@@ -24,6 +24,7 @@ What follows is what the toolkit asks on top. Most Etch sites run Automatic.css;
 - **Brand values are set once.** Colors, fonts, scale and radius come from the brand profile (`website-builder/brand.md`). With ACSS they are ACSS settings: the tab's `acss` skill says how they are changed, `acss-dashboard.md` in `site-styleguide` covers a site without it. Ask the user first; a setting reaches every page. Without ACSS they are the project's global variables, in one place. Never literals in a component class.
 - **No reset and no base element rules of your own.** Etch ships a reset, and ACSS owns the base styles.
 - **Write only the difference.** Etch gives sections and containers their layout (a centered flex column, the content width on the container); ACSS adds section padding, the gutter and the type scale. A class that restates any of it changes nothing. After the work, `render-check <url> --css-effect` (`site-verify`) lists the declarations without effect.
+- **CSS that moves into class records keeps its order.** Etch Studio publishes the class records in the order they were created (seen on 2026-12-20), and of two rules with the same specificity the later one wins. Create a modifier's record after the record of its block. A port that creates each record where its class first appears in the old stylesheet breaks this when a shared rule near the top names a modifier, a focus rule for example. To move a record to the end, delete it and create it again; the delete takes its class off every block, so put the class back afterwards, and ask before deleting. Then compare the published page with the old one: `render-check <new-url> --compare <old-url>` (`site-verify`).
 - **Reuse before creating.** Search the existing styles for a class with the same role before adding one. Classes are shared by every page, so a near-duplicate made on one page shows up everywhere.
 - **One place registers the fonts.** The tab's skills say which it is on this site. A second source (the WordPress font library, `theme.json`) ends in doubled faces and 404s.
 - **Assets are self-hosted:** fonts, scripts, styles. No third-party CDN on a production site.
@@ -66,6 +67,17 @@ The pass rules are in `site-design`. What Etch changes:
 | Layout | The flex column of a container is a default, not a reason to use flex: any class overrides it. Grid goes on the parent that owns the columns. |
 | Details | A fix to a header or footer is made in every template that carries a copy, or once in a component. Find out which before calling it done. |
 | Motion | Every animation has a calm variant for `prefers-reduced-motion` (`site-polish`). |
+
+## Etch Studio
+
+What a build in Etch Studio runs into and the tab's skills do not say, seen on a published site on 2026-12-20. Etch changes fast: check a point on the published page before you rely on it, and delete it here when it no longer holds. Where the tab's skills say otherwise, they win.
+
+- **A `title` element inside an inline `svg` replaces the page title.** The published head loses the route's `<title>`, and `og:title` carries the text of the svg's title. Name an svg with `aria-label`, and with `aria-describedby` for a longer description. Check: the head of the published page carries the route's `<title>` and `og:title`; `seo-check` reports a page without a title as `missing-title`.
+- **Braces in text are read as expressions:** in the text of an element and in attribute values, the text of a `script` element in the head included (JSON-LD, a script that has to run before the first render). Write a brace that stays a brace as `{'{'}` and `{'}'}`. The script field of an element takes its code as written.
+- **Backslashes in text are removed,** in the head too: JSON-LD with an escaped quote or a `\u` escape no longer parses, and a regular expression with `\d` matches something else. Write the characters themselves (`é`, typographic quotes) and `[0-9]` for `\d`. Keep the code in a script field free of backslashes as well; whether it keeps them was not checked. Check: `seo-check` on the published page reports JSON-LD that does not parse (`jsonld-syntax`); for a script, compare the published source with yours.
+- **An uploaded `.js` file does not run from `<script src>`.** Assets are served as `application/octet-stream` with `nosniff`, so the browser refuses the script; `render-check` lists it under `console` ("Refused to execute script"). Put the code into the script field of an element: it is published in the head as `type="module"`, so it runs after the page is parsed, and `document.currentScript` is `null` in it. A script that has to run before the first render (a `js` class on `html`, a `pagereveal` handler) goes into the head as the text of a `script` element, under the two rules above.
+- **Comparisons in attribute expressions render nothing** (`==`, `===`, `? :`); `||` works. The `.equal(value, ifTrue, ifFalse)` modifier compares: `aria-current="{getPath().equal('/about/', 'page', 'false')}"` on a link of a layout template. Check: no `nav-current` finding of `render-check` on any page.
+- **Etch's reset and defaults change a ported page.** The reset comes first, in a cascade layer, then the class records, then the global stylesheets in the order of their ids. It sets `font: inherit` on buttons, `display: block` on media and on links that do not sit in text, removes the padding of a list with a class and makes `body` a flex column; sections and containers marked with `data-etch-element` get Etch's layout. Check: `render-check <new-url> --compare <old-url>` (`site-verify`).
 
 ## Verify
 

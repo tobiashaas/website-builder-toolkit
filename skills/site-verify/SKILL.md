@@ -4,7 +4,7 @@ description: "Check design and copy work with evidence before calling it done: r
 license: CC-BY-4.0
 ---
 
-<!-- last-reviewed: 2026-12-19 -->
+<!-- last-reviewed: 2026-12-20 -->
 # Verify
 
 Nothing is done because the agent thinks it looks right. Agents tend to report "done" as soon as their own checks pass, and errors compound across steps. A render, a lint run, a measurement or a person decides. Run the short check after every pass and the full check before handing over.
@@ -48,10 +48,15 @@ Re-read the prohibitions in `site-design` first, then run this as a separate rev
 `render-check` renders the live URL in the local Chrome (Node 22+) at every width above and measures overflow (1.4.10), text contrast over the real background, gradient text, endless animations, alt text, image priority (largest image of the first viewport), accessible names, 24 px targets, zoom lock and console errors; screenshots and `report.md` go to `website-builder/reports/<date>-<slug>-render/`, and every later run of the page on that day to its own folder (`…-render-02/`). Exit 1 means an error-level finding. Fix those and check every `manual` finding by hand. A `load` error means the page did not load (error status, block page, no answer): the widths marked `not measured` have not passed, so get the page to load and run again. Exit 2 means the run itself did not finish. Details: `scripts/README.md`.
 
 ```
-node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--color-scheme dark] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect]
+node <skills>/site-verify/scripts/render-check.mjs <url> [--reduced-motion] [--color-scheme dark] [--level aaa] [--direction <direction.md>] [--layout-shift] [--long-content] [--css-effect] [--compare <old-url>]
 ```
 
 Add `--level aaa` when the profile sets `contrast: aaa`. The page is rendered in the light color scheme. If it has a dark variant (`prefers-color-scheme`, `light-dark()`), run it a second time with `--color-scheme dark`.
+
+**Move** (the site moved to another host, builder or theme, or was rebuilt to look as before)
+- [ ] `render-check <new-url> --compare <old-url>` on every page, at the full set of widths: each `compare` finding fixed, or listed in the report with its reason. The checks above can all pass while a margin, a background or a line height changed; only the comparison shows that. It compares the computed styles and the pixels of both pages, element by element, so what only moved is not counted again. Each finding about other styles ends with whether it shows (`it looks the same`, `it looks different`, `it is not drawn at this width`, …); areas that look different are listed only where no style or text changed, such as another image file or svg drawing. Elements with the same difference are one finding that says how many more there are. The other checks run on the old page too: a finding it has as well ends with `[also in the old page]` (or `[in the old page: …]`), so the report can tell what the move broke from what was there before, and what only the old page had is listed once. `compare-<width>.png` in the report folder marks every difference, next to `old-<width>.png`. A screenshot diff of your own adds nothing to it.
+- [ ] By hand on both pages, because the comparison sees the loaded page only: hover and focus, open menus and dialogs, and what the scripts do (a dialog opens, takes focus and closes with Escape).
+- [ ] The head of both pages, from the source of each: title, description, canonical, social image and structured data.
 
 **CSS** (when CSS was written or changed)
 - [ ] `render-check <url> --css-effect` on every template. A declaration is deleted only when it is reported on every template that loads the stylesheet; the check sees the page as it was parsed, as it was loaded and after one scroll pass, not open menus or dialogs. Remove one finding at a time and run again; two rules with the same value hide each other, and the finding names the twin.

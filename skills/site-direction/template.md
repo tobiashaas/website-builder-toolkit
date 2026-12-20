@@ -31,6 +31,14 @@ Assumed: (a brand or product assumed for this piece, so that it can be overruled
 
 One sentence. It survives the next state and rules something out.
 
+## References
+
+Sites or pages the user likes the look of, each measured with `render-check <url> --measure-style --widths 1280` or judged by eye (then marked "judged"). Empty when the brand profile sets the style position.
+
+| Reference | Measured (density, type contrast, shape, color budget, imagery) | Taken | Not taken |
+| --- | --- | --- | --- |
+|  |  |  |  |
+
 ## Style position
 
 For each axis: the stage, the reason in a few words, and what it rules out on this piece. Where the piece deviates from the brand profile's style, say why.

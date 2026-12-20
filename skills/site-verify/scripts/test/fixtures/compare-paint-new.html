@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare: what a change paints, the new page</title>
+<!-- What a change paints beyond the element that changed. The band has another background, which shows around the
+     white text and the white icon inside it, though these did not change. The panel has another shadow, drawn outside
+     its box. The arrow after the link has another color; it is drawn in the link's box. The frame has a transform that
+     changes nothing, and the mark inside it is drawn in another color: only the pixels show that. Three lines of text
+     for the checks on both pages: one too pale in both (paler here), one too pale only here, one only in the old page.
+     Five prices and two small lines have one and the same new color. -->
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f1d1a; background: #f6f3ee; }
+  .band { padding: 32px 24px; background: #3a4f73; }
+  .band p { margin: 0; color: #ffffff; }
+  .icon { display: block; margin-top: 12px; }
+  .frame { padding: 24px; transform: translateZ(0); }
+  .panel { margin: 24px; padding: 16px; background: #ffffff; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+  .panel p { margin: 0; }
+  .more::after { content: " →"; color: #2b6cb0; }
+  .hint { color: #a39a90; }
+  .fine { color: #a39a90; }
+  .gone { color: #1f1d1a; }
+  .price { color: #5c554d; }
+  .small { font-size: 14px; color: #5c554d; }
+</style>
+</head>
+<body>
+<section class="band">
+  <p>Repairs while you wait.</p>
+  <svg class="icon" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="12" fill="#ffffff"/></svg>
+</section>
+<div class="frame"><svg class="mark" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="4" width="32" height="32" fill="#1f1d1a"/></svg></div>
+<div class="panel"><p>Bring your bike before ten.</p></div>
+<p><a class="more" href="#prices">Prices</a></p>
+<p class="hint">Closed on Sundays.</p>
+<p class="fine">Call ahead for big jobs.</p>
+<p class="gone">Cash or card.</p>
+<ul class="prices">
+  <li class="price">Brake check</li>
+  <li class="price">New chain</li>
+  <li class="price">Wheel true</li>
+  <li class="price">Puncture</li>
+  <li class="price">Full service</li>
+</ul>
+<p class="small">Parts extra.</p>
+<p class="small">Prices per bike.</p>
+</body>
+</html>

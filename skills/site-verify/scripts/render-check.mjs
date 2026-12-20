@@ -4,12 +4,14 @@
 //
 // render-check: renders a live URL in the local Chrome through the Chrome DevTools Protocol
 // and measures what a screenshot can't show: reflow, text contrast, gradient text, animations,
-// alt text, accessible names, target size, zoom lock, console errors. Screenshots per width.
+// alt text, accessible names, target size, zoom lock, console errors. Screenshots per width. With --compare, the
+// differences from the old rendering of the page, element by element (after a move to another host, builder or theme).
 // Node 22+ (global WebSocket), zero dependencies. Usage: scripts/README.md
 //
 //   node scripts/render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
 //        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--color-scheme light|dark] [--level aa|aaa]
 //        [--wait 3000] [--timeout 30] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
+//        [--measure-style] [--compare <old-url>]
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -90,12 +92,13 @@ function usage(msg) {
   process.stderr.write(`usage: node render-check.mjs <url> [--widths 320,390,768,1024,1280,1440,1920]
        [--format text|json] [--out <dir>|--no-out] [--reduced-motion] [--color-scheme light|dark] [--level aa|aaa]
        [--wait <ms>] [--timeout <seconds>] [--chrome <path>] [--layout-shift] [--long-content] [--css-effect] [--css-only <pattern>] [--direction <file>]
+       [--measure-style] [--compare <old-url>]
 `);
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, colorScheme: 'light', level: 'aa', wait: 3000, timeout: NAV_TIMEOUT, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false };
+  const a = { widths: DEFAULT_WIDTHS, format: 'text', out: undefined, reducedMotion: false, colorScheme: 'light', level: 'aa', wait: 3000, timeout: NAV_TIMEOUT, chrome: null, url: null, cssEffect: null, direction: null, layoutShift: false, longContent: false, compare: null };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) usage(`${t} needs a value`); return v; };
@@ -112,10 +115,12 @@ function parseArgs(argv) {
     else if (t === '--timeout') { a.timeout = Number(val()); if (!(a.timeout > 0 && a.timeout <= 3600)) usage('--timeout takes seconds, above 0 and up to 3600'); }
     else if (t === '--chrome') a.chrome = val();
     else if (t === '--direction') a.direction = val();
+    else if (t === '--measure-style') a.measureStyle = true;
     else if (t === '--layout-shift') a.layoutShift = true;
     else if (t === '--long-content') a.longContent = true;
     else if (t === '--css-effect') a.cssEffect = a.cssEffect || [];
     else if (t === '--css-only') a.cssEffect = val().split(',').map((x) => x.trim()).filter(Boolean);
+    else if (t === '--compare') a.compare = val();
     else if (t === '-h' || t === '--help') usage();
     else if (t.startsWith('--')) usage(`unknown option ${t}`);
     else if (!a.url) a.url = t;
@@ -123,6 +128,7 @@ function parseArgs(argv) {
   }
   if (!a.url) usage('no URL given');
   try { const u = new URL(a.url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`not an http(s) URL: ${echoed(a.url)}`); }
+  if (a.compare !== null) { try { const u = new URL(a.compare); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { usage(`--compare takes the http(s) address of the old page: ${echoed(a.compare)}`); } }
   return a;
 }
 
@@ -732,19 +738,25 @@ function pageProbe(opts) {
     if (!exposed(nav)) continue;
     const links = [...nav.querySelectorAll('a[href]')].filter((a) => a.closest('nav, [role="navigation"]') === nav && exposed(a) && visible(a));
     if (links.length < 2) continue;
-    const n = { selector: sel(nav), missing: null, colorOnly: null, clipped: null, crossing: null, rows: 1 };
+    const n = { selector: sel(nav), missing: null, elsewhere: null, twice: null, colorOnly: null, clipped: null, crossing: null, rows: 1 };
     const isCurrent = (a) => { const v = a.getAttribute('aria-current'); return v !== null && v !== 'false' && v !== ''; };
+    // Logo, language switcher and jump links may point at this page without being the current item.
+    const pointsHere = (a) => {
+      if (!(a.innerText || '').trim() || a.hasAttribute('hreflang') || a.hash || /#/.test(a.getAttribute('href')) || /logo|brand/i.test(a.className)) return false;
+      try { const u = new URL(a.href), page = new URL(location.href); return here(u) === here(page) && (!u.search || u.search === page.search); } catch { return false; }
+    };
     const marked = links.find(isCurrent);
+    const toHere = links.filter(pointsHere);
     if (!marked && nav.closest('footer, [role="contentinfo"]')) {
       // Footer link lists repeat the main navigation; a missing mark there is no finding.
     } else if (!marked) {
-      // Logo, language switcher and jump links may point at this page without being the current item.
-      const hit = links.find((a) => {
-        if (!(a.innerText || '').trim() || a.hasAttribute('hreflang') || a.hash || /#/.test(a.getAttribute('href')) || /logo|brand/i.test(a.className)) return false;
-        try { const u = new URL(a.href), page = new URL(location.href); return here(u) === here(page) && (!u.search || u.search === page.search); } catch { return false; }
-      });
-      if (hit) n.missing = { selector: sel(hit), text: sample(hit.innerText) };
+      if (toHere.length) n.missing = { selector: sel(toHere[0]), text: sample(toHere[0].innerText) };
     } else {
+      // A mark on a link to another page: a template that marks the same link on every page, or a comparison that never matches.
+      const mine = toHere.find(isCurrent);
+      if (toHere.length && !mine) n.elsewhere = { selector: sel(marked), text: sample(marked.innerText), here: sample(toHere[0].innerText) };
+      const other = mine && links.find((a) => a.getAttribute('aria-current') === 'page' && !pointsHere(a));
+      if (other) n.twice = { selector: sel(other), text: sample(other.innerText), here: sample(mine.innerText) };
       const peer = links.find((a) => a !== marked && !isCurrent(a) && !/logo|brand/i.test(a.className) && (a.innerText || '').trim());
       if (peer && look(peer) === look(marked)) n.colorOnly = { selector: sel(marked), text: sample(marked.innerText) };
     }
@@ -1669,6 +1681,631 @@ async function checkLayoutShift(cdp, url, width, timeout, colorScheme) {
 }
 
 // ---------------------------------------------------------------------------
+// Compare (--compare <old-url>): this page and the old rendering of it, element by element, at the same width.
+// After a move to another host, builder or theme, every check above can pass while a margin, a background or a line
+// height changed: none of these breaks a rule. Both pages are loaded fresh in the same way, and every animation is
+// stopped at the same point before they are read.
+// ---------------------------------------------------------------------------
+// Computed properties that are compared. The size of an element is compared as its box, not as width and height.
+const COMPARE_PROPS = ['display', 'position', 'top', 'right', 'bottom', 'left', 'float', 'z-index', 'box-sizing',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+  'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+  'row-gap', 'column-gap', 'grid-template-columns', 'grid-template-rows', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
+  'min-width', 'max-width', 'max-height', 'aspect-ratio', 'overflow-x', 'overflow-y',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'line-height', 'letter-spacing', 'word-spacing',
+  'text-transform', 'text-align', 'text-indent', 'text-decoration-line', 'text-decoration-color', 'text-underline-offset',
+  'font-variant-numeric', 'font-feature-settings', 'white-space', 'overflow-wrap', 'word-break', 'hyphens', 'text-wrap-mode', 'text-wrap-style',
+  'color', 'background-color', 'background-image', 'background-size', 'background-position', 'opacity', 'visibility',
+  'box-shadow', 'text-shadow', 'transform', 'filter', 'mix-blend-mode', 'object-fit', 'object-position', 'list-style-type', 'cursor', 'content'];
+const COMPARE_CAP = 4000; // elements read per page
+const COMPARE_LIST = 40; // elements with other styles, and with other text, listed per width before the rest is summed up
+const COMPARE_PARTS = 8; // parts listed per width that only one of the pages has
+// A difference in one of these a child takes over from its parent: it is reported at the parent only.
+const COMPARE_INHERITED = new Set(['color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'line-height', 'letter-spacing',
+  'word-spacing', 'text-transform', 'text-align', 'text-indent', 'text-underline-offset', 'white-space', 'overflow-wrap', 'word-break', 'hyphens',
+  'text-wrap-mode', 'text-wrap-style', 'font-variant-numeric', 'font-feature-settings', 'text-shadow', 'visibility', 'cursor', 'list-style-type']);
+// Colors that follow `color` unless they are set: a difference there is the one in `color`, reported once.
+const COMPARE_FOLLOWS = /^(?:border-(?:top|right|bottom|left)-color|text-decoration-color)$/;
+// What shows through or over everything inside an element: when the element itself looks different, so may its content.
+const COMPARE_PAINTS = /^(?:background-(?:color|image|size|position)|opacity|transform|filter|mix-blend-mode)$/;
+// How far a box-shadow or text-shadow reaches beyond the box: offsets, blur and spread of its largest shadow, in px.
+const shadowReach = (v) => Math.max(0, ...v.replace(/[a-z-]+\([^()]*\)/g, '').split(',').map((s) => (s.match(/-?\d+(?:\.\d+)?px/g) || []).reduce((t, n) => t + Math.abs(parseFloat(n)), 0)));
+const PIXEL_TOLERANCE = 8; // a color channel that differs by this much or less (of 255) counts as the same
+const PIXEL_GAP = 24; // px: differences closer than this are one area
+const SHIFT_MAX = 3; // px: how far an area is moved to see whether it matches the old page a little elsewhere
+const SHIFT_MAX_AREA = 40000; // px²: larger areas are not tried at other offsets
+const PIXEL_EDGE = 3; // px: a change shows this far beyond the element's box (the edge of a glyph, a box between two pixels)
+
+// Runs in the page. Must be self-contained. Lists the elements of the body in document order: tag, classes, parent,
+// box, computed styles (as indexes into one table of values) and own text; ::before and ::after where they have content.
+function compareProbe(opts) {
+  return (async () => {
+    await document.fonts.ready;
+    // Animations that end are finished, endless ones stopped at their start: both pages are read in the same state.
+    for (const a of document.getAnimations()) {
+      try {
+        if (a.effect && Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish();
+        else { a.pause(); a.currentTime = 0; }
+      } catch {}
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const docEl = document.documentElement;
+    const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'NOSCRIPT', 'TEMPLATE', 'BR', 'WBR', 'SOURCE', 'TRACK', 'BASE']);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const colors = new Map();
+    // A color is compared as the sRGB pixel it paints: the same color in another notation is the same color.
+    const rgb = (v) => {
+      if (colors.has(v)) return colors.get(v);
+      let out = v;
+      try {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = '#000';
+        ctx.fillStyle = v;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        out = d[3] === 0 ? 'transparent' : d[3] === 255 ? `rgb(${d[0]}, ${d[1]}, ${d[2]})` : `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${Math.round(d[3] / 2.55) / 100})`;
+      } catch {}
+      colors.set(v, out);
+      return out;
+    };
+    const norm = (p, v) => {
+      if (/color$/.test(p)) return rgb(v);
+      if (p === 'font-family') return v.split(',')[0].replace(/["']/g, '').trim();
+      // Which file an image comes from is not compared: a move often renames the files.
+      if (p === 'background-image') v = v.replace(/url\((?:[^()]|\([^)]*\))*\)/g, 'url()');
+      return v.replace(/-?\d*\.\d+/g, (n) => String(Math.round(parseFloat(n) * 10) / 10));
+    };
+    const values = [];
+    const index = new Map();
+    const ix = (v) => { let i = index.get(v); if (i === undefined) { i = values.length; values.push(v); index.set(v, i); } return i; };
+    const sel = (el) => {
+      const parts = [];
+      let e = el;
+      for (let i = 0; i < 3 && e && e.nodeType === 1 && e !== document.body && e !== docEl; i++) {
+        let s = e.tagName.toLowerCase();
+        if (e.id) { parts.unshift(s + '#' + CSS.escape(e.id)); break; }
+        const cls = [...e.classList].slice(0, e === el ? 4 : 2);
+        if (cls.length) s += '.' + cls.map((c) => CSS.escape(c)).join('.');
+        parts.unshift(s);
+        e = e.parentElement;
+      }
+      return parts.join(' > ') || el.tagName.toLowerCase();
+    };
+    const own = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const styleOf = (cs) => opts.props.map((p) => ix(norm(p, cs.getPropertyValue(p))));
+    const els = [];
+    let capped = false;
+    const walk = (el, pi) => {
+      for (const c of el.children) {
+        if (skip.has(c.tagName.toUpperCase())) continue;
+        if (els.length >= opts.cap) { capped = true; return; }
+        const r = c.getBoundingClientRect();
+        const t = c.tagName.toLowerCase();
+        const name = sel(c);
+        const i = els.length;
+        const cs = getComputedStyle(c);
+        els.push({ t, c: [...c.classList], pi, sel: name, b: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)], o: [Math.round((r.left + scrollX) * 64) / 64, Math.round((r.top + scrollY) * 64) / 64], s: styleOf(cs), x: own(c) });
+        // A list marker outside its item is drawn next to the item's box, at the start of the line: about how far
+        // (to the left, or to the right in right-to-left text).
+        if (/list-item/.test(cs.display) && cs.listStylePosition === 'outside' && (cs.listStyleType !== 'none' || cs.listStyleImage !== 'none')) els[i].mk = Math.ceil(parseFloat(cs.fontSize) * 3) * (cs.direction === 'rtl' ? 1 : -1);
+        for (const pseudo of ['::before', '::after']) {
+          const ps = getComputedStyle(c, pseudo);
+          if (!/^(?:none|normal)$/.test(ps.content)) els.push({ t, c: [...c.classList], pi: i, p: pseudo, sel: name + pseudo, b: null, s: styleOf(ps), x: '' });
+        }
+        // An svg is one element here: what it draws is compared as its box.
+        if (t !== 'svg') walk(c, i);
+      }
+    };
+    walk(document.body, -1);
+    const faces = [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/["']/g, '')} ${f.weight} ${f.style}`))].sort();
+    return { h: docEl.scrollHeight, values, els, faces, capped };
+  })();
+}
+
+// Runs in the page before the screenshot of the comparison. What changes by itself is hidden in both pages: video,
+// canvas and frames, and the text cursor.
+function stillFrame() {
+  const st = document.createElement('style');
+  st.textContent = 'video, canvas, iframe, embed, object { visibility: hidden !important; } * { caret-color: transparent !important; }';
+  (document.head || document.documentElement).append(st);
+  return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+}
+
+// One fresh load of a page at one width, emulated as checkWidth does it, then the list of its elements and a
+// screenshot of the whole page.
+async function snapshotPage(cdp, url, width, args) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const s = (m, p, limit) => cdp.send(m, p, sessionId, limit);
+  let loaded = false;
+  let shown = null;
+  const docs = new Map();
+  const onEvent = (m) => {
+    if (m.sessionId !== sessionId) return;
+    if (m.method === 'Page.loadEventFired') loaded = true;
+    else if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) shown = m.params.frame.loaderId;
+    else if (m.method === 'Network.responseReceived' && m.params.type === 'Document') docs.set(m.params.loaderId, m.params.response.status);
+    else if (m.method === 'Page.javascriptDialogOpening') s('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+  };
+  cdp.on(onEvent);
+  try {
+    await Promise.all(['Page.enable', 'Runtime.enable', 'Network.enable'].map((m) => s(m)));
+    const mobile = width < 768;
+    await s('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile });
+    if (mobile) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: args.colorScheme }, ...(args.reducedMotion ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [])] });
+    const nav = await s('Page.navigate', { url }, args.timeout * 1000).catch((e) => { if (!e.timedOut) throw e; return null; });
+    if (!nav) return { error: `did not answer within ${args.timeout} s` };
+    if (nav.errorText) return { error: `did not load (${nav.errorText})` };
+    const t0 = Date.now();
+    while (!loaded && Date.now() - t0 < LOAD_TIMEOUT) await cdp.wait(100);
+    const status = docs.get(shown);
+    if (status >= 400) return { error: `answered HTTP ${status}` };
+    await cdp.wait(args.wait);
+    await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${scrollThrough})()` });
+    const ev = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${compareProbe})(${JSON.stringify({ props: COMPARE_PROPS, cap: COMPARE_CAP })})` });
+    if (ev.exceptionDetails) throw new Error(`compare probe failed: ${ev.exceptionDetails.exception?.description || ev.exceptionDetails.text}`);
+    // The screenshot keeps the layout the probe measured: an element's box is where its pixels are.
+    await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${stillFrame})()` });
+    const m = await s('Page.getLayoutMetrics');
+    const size = m.cssContentSize || m.contentSize;
+    const shot = await s('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.max(width, Math.ceil(size.width)), height: Math.min(SHOT_MAX_HEIGHT, Math.ceil(size.height)), scale: 1 } });
+    return { data: ev.result.value, png: Buffer.from(shot.data, 'base64'), tall: Math.ceil(size.height) > SHOT_MAX_HEIGHT };
+  } finally {
+    cdp.off(onEvent);
+    await cdp.send('Target.closeTarget', { targetId }, undefined, 10000).catch(() => {});
+  }
+}
+
+// The longest common subsequence of two lists of keys, as pairs of indexes in order. The common head and tail are
+// paired first: most of two renderings of one page are the same.
+function pairUp(a, b) {
+  const n = a.length, m = b.length;
+  let head = 0;
+  while (head < n && head < m && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < n - head && tail < m - head && a[n - 1 - tail] === b[m - 1 - tail]) tail++;
+  const A = a.slice(head, n - tail), B = b.slice(head, m - tail);
+  const pairs = [];
+  for (let i = 0; i < head; i++) pairs.push([i, i]);
+  if (A.length && B.length) {
+    const dp = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
+    for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < A.length && j < B.length) {
+      if (A[i] === B[j]) { pairs.push([head + i, head + j]); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+    }
+  }
+  for (let k = 0; k < tail; k++) pairs.push([n - tail + k, m - tail + k]);
+  return pairs;
+}
+
+const boxText = (b) => `${b[2]}×${b[3]} px at ${b[0]},${b[1]}`;
+
+// The pixels of the two screenshots, element by element. Each paired element is compared where none of its children
+// lies, in each page from its own corner: what only moved looks the same, and a difference is found in the element
+// that paints it. Elements without a box hand their children to the nearest one with a box. mark (optional) gets 1
+// for every pixel of the new page that looks different. drawn: the elements of the new page that were compared.
+// edges (optional) gives for an element and its area the boxes near it that a change painted beyond, each with a margin
+// m and the finding c it belongs to: a pixel that differs there goes to that finding (an item with by: c).
+function comparePixels(A, B, pairs, imgA, imgB, mark, edges) {
+  const box = (e) => (e.b && e.b[2] > 0 && e.b[3] > 0 ? e.b : null);
+  const kids = (D) => {
+    const k = D.els.map(() => []), top = [];
+    D.els.forEach((e, i) => {
+      if (!box(e)) return;
+      let p = e.pi;
+      while (p >= 0 && !box(D.els[p])) p = D.els[p].pi;
+      (p >= 0 ? k[p] : top).push(i);
+    });
+    return { k, top };
+  };
+  const KA = kids(A), KB = kids(B);
+  const items = [], drawn = new Set();
+  let compared = 0;
+  // Whether a pixel of one picture lies within the colors of the other around the same place, one pixel either way in
+  // the directions given: an element that moved by a fraction of a pixel is painted a little differently, not changed.
+  const within = (P, px, py, Q, qx, qy, fx, fy) => {
+    for (let c = 0; c < 3; c++) {
+      const v = P.data[(py * P.w + px) * P.bpp + c];
+      let lo = 255, hi = 0;
+      for (let dy = fy ? -1 : 0; dy <= (fy ? 1 : 0); dy++) {
+        const y = qy + dy;
+        if (y < 0 || y >= Q.h) continue;
+        for (let dx = fx ? -1 : 0; dx <= (fx ? 1 : 0); dx++) {
+          const x = qx + dx;
+          if (x < 0 || x >= Q.w) continue;
+          const u = Q.data[(y * Q.w + x) * Q.bpp + c];
+          if (u < lo) lo = u;
+          if (u > hi) hi = u;
+        }
+      }
+      if (v < lo - PIXEL_TOLERANCE || v > hi + PIXEL_TOLERANCE) return false;
+    }
+    return true;
+  };
+  const fraction = (d) => Math.abs(d - Math.round(d)) > 0.02;
+  const one = (a, b, ka, kb, j, fx, fy) => {
+    const [ox, oy] = a, [nx, ny] = b;
+    const x0 = Math.max(0, -ox, -nx), x1 = Math.min(a[2], b[2], imgA.w - ox, imgB.w - nx);
+    const y0 = Math.max(0, -oy, -ny), y1 = Math.min(a[3], b[3], imgA.h - oy, imgB.h - ny);
+    if (x1 <= x0 || y1 <= y0) return;
+    compared++;
+    if (j >= 0) drawn.add(j);
+    const rel = (D, k, x, y) => { const c = D.els[k].b; return [c[0] - x, c[1] - y, c[2], c[3]]; };
+    const holes = [...ka.map((k) => rel(A, k, ox, oy)), ...kb.map((k) => rel(B, k, nx, ny))].filter((r) => r[0] < x1 && r[0] + r[2] > x0 && r[1] < y1 && r[1] + r[3] > y0);
+    let n = 0, max = 0, left = Infinity, top = Infinity, right = -1, bottom = -1;
+    const near = edges ? edges(j, [nx + x0, ny + y0, x1 - x0, y1 - y0]) : [];
+    const side = new Map(); // finding -> what differs at the edge of its element
+    for (let y = y0; y < y1; y++) {
+      // The stretches of this row that no child covers.
+      const cut = holes.filter((r) => y >= r[1] && y < r[1] + r[3]).map((r) => [Math.max(x0, r[0]), Math.min(x1, r[0] + r[2])]).sort((p, q) => p[0] - q[0]);
+      const rowA = (oy + y) * imgA.w + ox, rowB = (ny + y) * imgB.w + nx;
+      const Y = ny + y;
+      let row = null; // the edges this row crosses, found at its first differing pixel
+      let x = x0;
+      for (const [s, e] of [...cut, [x1, x1]]) {
+        if (s > x) {
+          const pa = (rowA + x) * imgA.bpp, pb = (rowB + x) * imgB.bpp, len = s - x;
+          if (imgA.bpp !== imgB.bpp || imgA.data.compare(imgB.data, pb, pb + len * imgB.bpp, pa, pa + len * imgA.bpp) !== 0) {
+            for (let q = x; q < s; q++) {
+              const qa = (rowA + q) * imgA.bpp, qb = (rowB + q) * imgB.bpp;
+              const d = Math.max(Math.abs(imgA.data[qa] - imgB.data[qb]), Math.abs(imgA.data[qa + 1] - imgB.data[qb + 1]), Math.abs(imgA.data[qa + 2] - imgB.data[qb + 2]));
+              if (d <= PIXEL_TOLERANCE) continue;
+              if ((fx || fy) && within(imgB, nx + q, ny + y, imgA, ox + q, oy + y, fx, fy) && within(imgA, ox + q, oy + y, imgB, nx + q, ny + y, fx, fy)) continue;
+              const X = nx + q;
+              if (mark) mark[Y * imgB.w + X] = 1;
+              if (near.length) {
+                if (!row) row = near.filter(({ m, b }) => Y >= b[1] - m && Y < b[1] + b[3] + m);
+                const e = row.length ? row.find(({ m, b }) => X >= b[0] - m && X < b[0] + b[2] + m) : null;
+                if (e) {
+                  const t = side.get(e.c);
+                  if (!t) side.set(e.c, { n: 1, max: d, x0: X, y0: Y, x1: X, y1: Y });
+                  else { t.n++; t.max = Math.max(t.max, d); t.x0 = Math.min(t.x0, X); t.x1 = Math.max(t.x1, X); t.y1 = Y; }
+                  continue;
+                }
+              }
+              n++;
+              if (d > max) max = d;
+              if (X < left) left = X;
+              if (X > right) right = X;
+              if (Y < top) top = Y;
+              bottom = Y;
+            }
+          }
+        }
+        x = Math.max(x, e);
+      }
+    }
+    if (n) items.push({ j, n, max, r: [left, top, right - left + 1, bottom - top + 1] });
+    for (const [by, t] of side) items.push({ j, by, n: t.n, max: t.max, r: [t.x0, t.y0, t.x1 - t.x0 + 1, t.y1 - t.y0 + 1] });
+  };
+  one([0, 0, imgA.w, imgA.h], [0, 0, imgB.w, imgB.h], KA.top, KB.top, -1, false, false);
+  for (const [i, j] of pairs) {
+    const a = box(A.els[i]), b = box(B.els[j]);
+    if (a && b) one(a, b, KA.k[i], KB.k[j], j, fraction(B.els[j].o[0] - A.els[i].o[0]), fraction(B.els[j].o[1] - A.els[i].o[1]));
+  }
+  return { items, compared, drawn };
+}
+
+// The box that holds all the given boxes.
+const boxOf = (rs) => {
+  const x = Math.min(...rs.map((r) => r[0])), y = Math.min(...rs.map((r) => r[1]));
+  return [x, y, Math.max(...rs.map((r) => r[0] + r[2])) - x, Math.max(...rs.map((r) => r[1] + r[3])) - y];
+};
+
+// Differences closer than PIXEL_GAP to each other are one group, with the box that holds them.
+function groupItems(items) {
+  const up = items.map((_, i) => i);
+  const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const near = (p, q) => p[0] - PIXEL_GAP < q[0] + q[2] && q[0] - PIXEL_GAP < p[0] + p[2] && p[1] - PIXEL_GAP < q[1] + q[3] && q[1] - PIXEL_GAP < p[1] + p[3];
+  for (let i = 0; i < items.length; i++) for (let k = i + 1; k < items.length; k++) if (near(items[i].r, items[k].r)) up[root(i)] = root(k);
+  const groups = new Map();
+  items.forEach((it, i) => { const r = root(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
+  return [...groups.values()].map((g) => ({ g, r: boxOf(g.map((it) => it.r)) }));
+}
+
+// Whether box r of the new page is the old picture moved a few pixels: the new page at (x, y) is read against the old
+// one at (x + ox + dx, y + oy + dy), where ox, oy is how far the element sits elsewhere in the old page. Returns the
+// way it moved ("1 px up"), or '' when no offset up to SHIFT_MAX leaves 1 % or less of the pixels that differ.
+function movedWay(imgA, imgB, r, ox, oy) {
+  if (r[2] * r[3] > SHIFT_MAX_AREA) return '';
+  const differing = (q, dx, dy) => {
+    let c = 0;
+    for (let y = Math.max(0, q[1]); y < Math.min(imgB.h, q[1] + q[3]); y++) {
+      const ay = y + oy + dy;
+      if (ay < 0 || ay >= imgA.h) { c += q[2]; continue; }
+      for (let x = Math.max(0, q[0]); x < Math.min(imgB.w, q[0] + q[2]); x++) {
+        const ax = x + ox + dx;
+        if (ax < 0 || ax >= imgA.w) { c++; continue; }
+        const qa = (ay * imgA.w + ax) * imgA.bpp, qb = (y * imgB.w + x) * imgB.bpp;
+        if (Math.abs(imgA.data[qa] - imgB.data[qb]) > PIXEL_TOLERANCE || Math.abs(imgA.data[qa + 1] - imgB.data[qb + 1]) > PIXEL_TOLERANCE || Math.abs(imgA.data[qa + 2] - imgB.data[qb + 2]) > PIXEL_TOLERANCE) c++;
+      }
+    }
+    return c;
+  };
+  const around = [r[0] - SHIFT_MAX, r[1] - SHIFT_MAX, r[2] + 2 * SHIFT_MAX, r[3] + 2 * SHIFT_MAX];
+  const still = differing(around, 0, 0);
+  let hit = null;
+  for (let dy = -SHIFT_MAX; dy <= SHIFT_MAX; dy++) {
+    for (let dx = -SHIFT_MAX; dx <= SHIFT_MAX; dx++) {
+      if (!dx && !dy) continue;
+      const c = differing(around, dx, dy);
+      if (!hit || c < hit.c) hit = { dx, dy, c };
+    }
+  }
+  if (!hit || !still || hit.c * 100 > still) return '';
+  return [hit.dy ? `${Math.abs(hit.dy)} px ${hit.dy > 0 ? 'up' : 'down'}` : '', hit.dx ? `${Math.abs(hit.dx)} px ${hit.dx > 0 ? 'to the left' : 'to the right'}` : ''].filter(Boolean).join(' and ');
+}
+
+// Each group of differences is one area, named after the smallest element of the new page that holds all of it. A
+// small area that matches the old page a few pixels away has moved inside its element, not changed.
+function pixelAreas(A, B, pairs, items, imgA, imgB) {
+  const partner = new Map(pairs.map(([i, j]) => [j, i]));
+  const offset = (j) => { const i = partner.get(j); return i === undefined || !A.els[i].b || !B.els[j].b ? [0, 0] : [A.els[i].b[0] - B.els[j].b[0], A.els[i].b[1] - B.els[j].b[1]]; };
+  const out = [];
+  for (const { g, r } of groupItems(items)) {
+    g.sort((p, q) => q.n - p.n);
+    const px = g.reduce((s, it) => s + it.n, 0), max = g.reduce((m, it) => Math.max(m, it.max), 0);
+    let best = -1, size = Infinity;
+    B.els.forEach((e, j) => {
+      const b = e.b;
+      if (b && b[2] > 0 && b[3] > 0 && b[0] <= r[0] + 1 && b[1] <= r[1] + 1 && b[0] + b[2] >= r[0] + r[2] - 1 && b[1] + b[3] >= r[1] + r[3] - 1 && b[2] * b[3] <= size) { best = j; size = b[2] * b[3]; }
+    });
+    const [ox, oy] = offset(best >= 0 && partner.has(best) ? best : g[0].j);
+    const way = movedWay(imgA, imgB, r, ox, oy);
+    const inside = g.filter((it) => it.j >= 0 && it.j !== best).slice(0, 3).map((it) => B.els[it.j].sel);
+    out.push({ sel: best >= 0 ? B.els[best].sel : 'body', r, detail: `looks different from the old page: ${px} px in an area of ${boxText(r)}, colors up to ${Math.round(max / 2.55)} % apart${way ? `; it is the old picture moved ${way}` : ''}${inside.length ? `; most of it in ${inside.join(', ')}` : ''}` });
+  }
+  return out.sort((p, q) => p.r[1] - q.r[1] || p.r[0] - q.r[0]);
+}
+
+// The new page faded, with what looks different tinted magenta (the new content stays readable under it) and a frame
+// around each area, so that a small one is found on a long page.
+function markedImage(img, mark, areas) {
+  const { w, h, bpp, data } = img;
+  const out = Buffer.alloc(w * h * 3);
+  for (let p = 0, q = 0, o = 0; p < w * h; p++, q += bpp, o += 3) {
+    if (mark[p]) { out[o] = (data[q] * 2 + 214 * 3) / 5; out[o + 1] = (data[q + 1] * 2) / 5; out[o + 2] = (data[q + 2] * 2 + 110 * 3) / 5; } else { out[o] = 191 + (data[q] >> 2); out[o + 1] = 191 + (data[q + 1] >> 2); out[o + 2] = 191 + (data[q + 2] >> 2); }
+  }
+  const dot = (x, y) => { if (x >= 0 && y >= 0 && x < w && y < h) { const o = (y * w + x) * 3; out[o] = 214; out[o + 1] = 0; out[o + 2] = 110; } };
+  for (const { r } of areas) {
+    const x0 = r[0] - 6, y0 = r[1] - 6, x1 = r[0] + r[2] + 5, y1 = r[1] + r[3] + 5;
+    for (let t = 0; t < 2; t++) {
+      for (let x = x0; x <= x1; x++) { dot(x, y0 + t); dot(x, y1 - t); }
+      for (let y = y0; y <= y1; y++) { dot(x0 + t, y); dot(x1 - t, y); }
+    }
+  }
+  return out;
+}
+
+// A PNG of 8-bit RGB pixels: one IDAT, no filter.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function encodePng(w, h, rgb) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) rgb.copy(raw, y * (w * 3 + 1) + 1, y * w * 3, (y + 1) * w * 3);
+  const chunk = (type, body) => {
+    const c = Buffer.alloc(12 + body.length);
+    c.writeUInt32BE(body.length, 0);
+    c.write(type, 4, 'latin1');
+    body.copy(c, 8);
+    let crc = 0xffffffff;
+    for (let i = 4; i < 8 + body.length; i++) crc = CRC_TABLE[(crc ^ c[i]) & 255] ^ (crc >>> 8);
+    c.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + body.length);
+    return c;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8; // bit depth
+  head[9] = 2; // RGB
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function compareWidth(cdp, url, width, args, outDir) {
+  const findings = [];
+  const add = (severity, selector, detail) => findings.push({ width, check: 'compare', severity, selector, detail });
+  const now = await snapshotPage(cdp, url, width, args);
+  const before = now.error ? null : await snapshotPage(cdp, args.compare, width, args);
+  if (now.error || before.error) {
+    add('error', 'document', `${now.error ? `the page ${now.error}` : `the old page ${before.error}`}; nothing was compared at this width`);
+    return { findings, summary: { width } };
+  }
+  const A = before.data, B = now.data;
+  // Elements are paired by tag and the classes both pages use, in document order. A class that only one page has
+  // (added by a builder, or renamed) is left out of the pairing; tag and the shared classes still find the partner.
+  const inA = new Set(A.els.flatMap((e) => e.c)), inB = new Set(B.els.flatMap((e) => e.c));
+  const key = (e, other) => e.t + e.c.filter((c) => other.has(c)).sort().map((c) => `.${c}`).join('') + (e.p || '');
+  const pairs = pairUp(A.els.map((e) => key(e, inB)), B.els.map((e) => key(e, inA)));
+  const styled = [], moved = [], texts = [];
+  const seen = new Map(); // index in the old page -> its differences, 'property|old|new'
+  // Which finding explains the pixels of an element (by index in the new page): its own when it has other styles or
+  // text, its parent's when all its differences are inherited ones. A pseudo-element is drawn in its element's box.
+  // paints: the elements whose other background, opacity, transform, filter or blend mode may show in their content.
+  // glows: the elements whose shadow changed, and how far it reaches beyond their box.
+  const causeOld = new Map(), explains = new Map(), paints = new Map(), glows = new Map();
+  const kColor = COMPARE_PROPS.indexOf('color');
+  for (const [i, j] of pairs) {
+    const a = A.els[i], b = B.els[j];
+    const diff = [], own = new Set();
+    const parent = a.pi >= 0 ? seen.get(a.pi) : null;
+    let paint = false, glow = 0;
+    for (let k = 0; k < COMPARE_PROPS.length; k++) {
+      const prop = COMPARE_PROPS[k], x = A.values[a.s[k]], y = B.values[b.s[k]];
+      if (x === y) continue;
+      if (COMPARE_FOLLOWS.test(prop) && x === A.values[a.s[kColor]] && y === B.values[b.s[kColor]]) continue;
+      const id = `${prop}|${x}|${y}`;
+      own.add(id);
+      if (COMPARE_PAINTS.test(prop)) paint = true;
+      if (/-shadow$/.test(prop)) glow = Math.max(glow, shadowReach(x), shadowReach(y));
+      if (COMPARE_INHERITED.has(prop) && parent && parent.has(id)) continue;
+      diff.push(`${prop} ${x === '' ? '(none)' : x} → ${y === '' ? '(none)' : y}`);
+    }
+    seen.set(i, own);
+    if (diff.length) styled.push({ j, sel: b.sel, diff });
+    if (a.b && b.b && a.b.some((v, q) => Math.abs(v - b.b[q]) > 1)) moved.push({ i, sel: b.sel, a: a.b, b: b.b });
+    if (a.x !== b.x) texts.push({ j, sel: b.sel, a: a.x, b: b.x });
+    const cause = diff.length || a.x !== b.x ? j : own.size ? causeOld.get(a.pi) ?? -1 : -1;
+    if (cause < 0) continue;
+    causeOld.set(i, cause);
+    const host = b.p ? b.pi : j;
+    if (!explains.has(host)) explains.set(host, cause);
+    if (paint && !paints.has(host)) paints.set(host, cause);
+    if (glow) glows.set(host, Math.max(glows.get(host) || 0, Math.ceil(glow)));
+  }
+  // A box changes size when anything inside it moves. The element named is the first that holds no other moved one.
+  const holds = new Set();
+  for (const m of moved) for (let q = A.els[m.i].pi; q >= 0; q = A.els[q].pi) holds.add(q);
+  const firstMoved = moved.find((m) => !holds.has(m.i)) || moved[0];
+  // Of the elements without a partner only the outermost are listed: a section that is missing is one finding.
+  const lone = (D, paired) => {
+    const top = new Map();
+    D.els.forEach((e, i) => {
+      if (paired.has(i)) return;
+      let r = i;
+      while (D.els[r].pi >= 0 && !paired.has(D.els[r].pi)) r = D.els[r].pi;
+      top.set(r, (top.get(r) || 0) + (r === i ? 0 : 1));
+    });
+    return [...top].map(([i, inside]) => ({ sel: D.els[i].sel, inside, text: D.els[i].x }));
+  };
+  const onlyOld = lone(A, new Set(pairs.map(([i]) => i))), onlyNew = lone(B, new Set(pairs.map(([, j]) => j)));
+  // Pixels: whether a difference shows, and what the elements cannot show (image files, svg drawings, glyphs).
+  let imgA = null, imgB = null, pxError = '';
+  try { imgA = decodePng(before.png); imgB = decodePng(now.png); } catch (e) { pxError = e.message; }
+  const mark = imgA && imgB && outDir ? new Uint8Array(imgB.w * imgB.h) : null;
+  const oldOf = new Map(pairs.map(([i, j]) => [j, i]));
+  const drawnBox = (e) => !!(e && e.b && e.b[2] > 0 && e.b[3] > 0);
+  // A change also shows a little beyond the element's box (the edge of a glyph, a box that ends between two pixels),
+  // as far as a shadow that changed reaches, and in the list marker next to the box. There, in an element around it
+  // or next to it, it is that change.
+  const edges = [];
+  for (const [k, c] of explains) {
+    const e = B.els[k];
+    if (!drawnBox(e)) continue;
+    const b = !e.mk ? e.b : e.mk < 0 ? [e.b[0] + e.mk, e.b[1], e.b[2] - e.mk, e.b[3]] : [e.b[0], e.b[1], e.b[2] + e.mk, e.b[3]];
+    edges.push({ k, c, m: PIXEL_EDGE + (glows.get(k) || 0), b });
+  }
+  const around = (k, j) => { for (let q = B.els[j].pi; q >= 0; q = B.els[q].pi) if (q === k) return true; return false; };
+  const edgesNear = (j, r) => (j >= 0 && explains.has(j) ? [] : edges.filter(({ k, m, b }) => k !== j && b[0] - m < r[0] + r[2] && r[0] < b[0] + b[2] + m && b[1] - m < r[1] + r[3] && r[1] < b[1] + b[3] + m && (j < 0 || !around(k, j))));
+  const px = imgA && imgB ? comparePixels(A, B, pairs, imgA, imgB, mark, edgesNear) : null;
+  // Each difference in the pixels goes to the finding that explains it. An element with another background (or
+  // opacity, transform, filter, blend mode) explains its content only where it looks different itself. The rest is
+  // listed as areas: what no difference in styles or text explains.
+  const shows = new Map(), loose = [];
+  const ownItem = new Set(px ? px.items.filter((it) => it.by === undefined).map((it) => it.j) : []);
+  for (const it of px ? px.items : []) {
+    let by = it.by ?? (it.j >= 0 ? explains.get(it.j) : undefined);
+    for (let q = it.j >= 0 ? B.els[it.j].pi : -1; by === undefined && q >= 0; q = B.els[q].pi) if (ownItem.has(q)) by = paints.get(q);
+    if (by === undefined) loose.push(it);
+    else { if (!shows.has(by)) shows.set(by, []); shows.get(by).push(it); }
+  }
+  // Whether a difference in the styles shows: from the pixels it explains, or why there are none to compare.
+  const looks = (j) => {
+    if (!px) return '';
+    const host = B.els[j].p ? B.els[j].pi : j;
+    const a = A.els[oldOf.get(host)], b = B.els[host];
+    const its = [...new Set([...(host !== j ? px.items.filter((it) => it.j === host && it.by === undefined) : []), ...(shows.get(j) || [])])];
+    if (its.length) {
+      const way = drawnBox(a) && drawnBox(b) ? movedWay(imgA, imgB, boxOf(its.map((it) => it.r)), a.b[0] - b.b[0], a.b[1] - b.b[1]) : '';
+      return way ? `; it is the old picture moved ${way}` : '; it looks different';
+    }
+    if (px.drawn.has(host)) return '; it looks the same';
+    if (!a) return '';
+    if (!drawnBox(a) && !drawnBox(b)) return '; it is not drawn at this width';
+    if (!drawnBox(b)) return '; it is drawn only in the old page';
+    if (!drawnBox(a)) return '; it is drawn only in the new page';
+    return '; it lies outside the screenshot';
+  };
+  // Elements with the same difference are one finding, named after the first of them, with how many more there are:
+  // up to three by name, more by tag and the classes both pages use.
+  const together = (list, detail) => {
+    const by = new Map();
+    for (const x of list) { const d = detail(x); if (by.has(d)) by.get(d).more.push(x); else by.set(d, { x, d, more: [] }); }
+    return [...by.values()].map(({ x, d, more }) => {
+      if (!more.length) return { sel: x.sel, detail: d };
+      let names = more.map((m) => m.sel);
+      if (more.length > 3) {
+        const n = new Map();
+        for (const m of more) { const k = key(B.els[m.j], inA); n.set(k, (n.get(k) || 0) + 1); }
+        names = [...n].map(([k, c]) => (n.size > 1 ? `${k} (${c})` : k));
+        if (names.length > 4) names = [...names.slice(0, 4), '…'];
+      }
+      return { sel: x.sel, detail: `${d}; the same in ${more.length} more element(s): ${names.join(', ')}` };
+    });
+  };
+  const styledAlike = together(styled, (x) => `other styles than in the old page (old → new): ${x.diff.slice(0, 8).join('; ')}${x.diff.length > 8 ? `; and ${x.diff.length - 8} more` : ''}${looks(x.j)}`);
+  const textsAlike = together(texts, (x) => `other text than in the old page: "${x.a}" → "${x.b}"`);
+  for (const x of styledAlike.slice(0, COMPARE_LIST)) add('warn', x.sel, x.detail);
+  if (styledAlike.length > COMPARE_LIST) add('warn', '…', `${styledAlike.length - COMPARE_LIST} more style differences from the old page, not listed`);
+  for (const x of textsAlike.slice(0, COMPARE_LIST)) add('warn', x.sel, x.detail);
+  if (textsAlike.length > COMPARE_LIST) add('warn', '…', `${textsAlike.length - COMPARE_LIST} more text differences from the old page, not listed`);
+  for (const [list, where] of [[onlyOld, 'only in the old page, missing in the new one'], [onlyNew, 'only in the new page, not in the old one']]) {
+    for (const x of list.slice(0, COMPARE_PARTS)) add('warn', x.sel, `${where}${x.inside ? ` (with ${x.inside} element(s) inside)` : ''}${x.text ? `: "${x.text}"` : ''}`);
+    if (list.length > COMPARE_PARTS) add('warn', '…', `${list.length - COMPARE_PARTS} more parts ${where.split(',')[0]}`);
+  }
+  const height = A.h === B.h ? '' : `; the page is ${B.h} px high, the old one ${A.h} px`;
+  if (moved.length) add('warn', firstMoved.sel, `${moved.length} element(s) sit elsewhere or have another size than in the old page; the first of them that holds no other: ${boxText(firstMoved.a)} → ${boxText(firstMoved.b)}${height}`);
+  else if (height) add('warn', 'html', height.slice(2));
+  const lost = A.faces.filter((f) => !B.faces.includes(f)), gained = B.faces.filter((f) => !A.faces.includes(f));
+  if (lost.length) add('warn', 'document', `font faces loaded in the old page and not in the new one: ${lost.join(', ')}`);
+  if (gained.length) add('warn', 'document', `font faces loaded in the new page and not in the old one: ${gained.join(', ')}`);
+  if (A.capped || B.capped) add('manual', 'document', `more than ${COMPARE_CAP} elements: only the first ${COMPARE_CAP} of each page were compared`);
+  let pixels = null;
+  if (px) {
+    const areas = pixelAreas(A, B, pairs, loose, imgA, imgB);
+    for (const x of areas.slice(0, COMPARE_LIST)) add('warn', x.sel, x.detail);
+    if (areas.length > COMPARE_LIST) add('warn', '…', `${areas.length - COMPARE_LIST} more areas look different from the old page`);
+    if (before.tall || now.tall) add('manual', 'document', `pixels compared down to ${SHOT_MAX_HEIGHT} px from the top; below that only the elements`);
+    pixels = { compared: px.compared, areas: areas.length, px: px.items.reduce((s, it) => s + it.n, 0) };
+    if (outDir) {
+      // The picture frames every difference, also those a finding about styles or text explains.
+      fs.writeFileSync(path.join(outDir, `old-${width}.png`), before.png);
+      fs.writeFileSync(path.join(outDir, `compare-${width}.png`), encodePng(imgB.w, imgB.h, markedImage(imgB, mark, groupItems(px.items))));
+      pixels.images = [`old-${width}.png`, `compare-${width}.png`];
+    }
+  } else if (pxError) add('manual', 'document', `pixels not compared: ${pxError}`);
+  const sels = new Map(); // selector in the new page -> the selectors of its partners in the old page
+  for (const [i, j] of pairs) { if (!sels.has(B.els[j].sel)) sels.set(B.els[j].sel, new Set()); sels.get(B.els[j].sel).add(A.els[i].sel); }
+  return { findings, sels, summary: { width, paired: pairs.length, old: A.els.length, new: B.els.length, styled: styled.length, moved: moved.length, text: texts.length, onlyOld: onlyOld.length, onlyNew: onlyNew.length, height: [A.h, B.h], pixels } };
+}
+
+// What makes two findings of a check the same finding: sizes change with fluid type, so they don't make it another one.
+const alike = (f, d = f.detail) => (/^(?:target-size|layout-shift)$/.test(f.check) || (f.check === 'scroll-reveal' && f.severity === 'warn') ? '' : f.check === 'contrast' ? d.replace(/\b\d+(?:\.\d+)?px\b/g, 'px') : d);
+
+// Which findings of the page the old page has too, at the same width: the same check at the same element (an element
+// is found through its partner in the comparison) with the same finding (old: 'same'), or with another one there
+// (old: 'other', with oldSeverity and oldDetail). A finding about no element (the console, the document) counts only
+// when it is the same. To compare them, addresses of the old page are read as those of the new one; at an element, an
+// address only says which file, and a move often renames files. Returns what only the old page has.
+function markOld(found, before, sels, oldUrl, newUrl) {
+  let swap = (d) => d;
+  try { const a = new URL(oldUrl).origin, b = new URL(newUrl).origin, cut = withoutLogin(oldUrl); if (a !== b) swap = (d) => cut(d).split(a).join(b); else swap = cut; } catch {}
+  const bare = (d) => d.replace(/\b(?:https?:\/\/|data:|blob:)[^\s)"'<>]+/g, '(file)');
+  const left = before.map((f) => { const d = alike(f, swap(f.detail)); return { f, detail: d, bare: bare(d), used: false }; });
+  // Exact first, so that a finding the old page has as it is is not taken by another one at the same element.
+  for (const exact of [true, false]) {
+    for (const f of found) {
+      const paired = sels.has(f.selector);
+      if (f.old || (!exact && !paired)) continue;
+      const names = new Set([f.selector, ...(sels.get(f.selector) || [])]);
+      const want = paired ? bare(alike(f)) : alike(f);
+      const hit = left.find((o) => !o.used && o.f.check === f.check && names.has(o.f.selector) && (!exact || (o.f.severity === f.severity && (paired ? o.bare : o.detail) === want)));
+      if (!hit) continue;
+      hit.used = true;
+      if (exact) f.old = 'same';
+      else Object.assign(f, { old: 'other', oldSeverity: hit.f.severity, oldDetail: hit.f.detail });
+    }
+  }
+  return left.filter((o) => !o.used).map(({ f }) => ({ check: f.check, severity: f.severity, selector: f.selector, detail: f.detail }));
+}
+
+// ---------------------------------------------------------------------------
 // One width
 // ---------------------------------------------------------------------------
 // One address in two spellings is the same page: Chrome asks for http://host/ when it is given http://host.
@@ -1758,7 +2395,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
     const scroll = await s('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(${scrollThrough})()` });
     const reveal = scroll.result?.value || { revealed: [], stuck: [] };
 
-    const ev = await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ cap: CONTRAST_CAP, style: !!args.style })})`, returnByValue: true });
+    const ev = await s('Runtime.evaluate', { expression: `(${pageProbe})(${JSON.stringify({ cap: CONTRAST_CAP, style: !!(args.style || args.measureStyle) })})`, returnByValue: true });
     if (ev.exceptionDetails) throw new Error(`page probe failed: ${ev.exceptionDetails.exception?.description || ev.exceptionDetails.text}`);
     const p = ev.result.value;
 
@@ -1923,6 +2560,8 @@ async function checkWidth(cdp, url, width, args, outDir) {
     // 4c. Navigation
     for (const n of p.navs) {
       if (n.missing) add('nav-current', 'warn', n.missing.selector, `link to this page ("${n.missing.text}") has no aria-current="page"`);
+      if (n.elsewhere) add('nav-current', 'warn', n.elsewhere.selector, `"${n.elsewhere.text}" carries aria-current, but the link to this page ("${n.elsewhere.here}") does not`);
+      if (n.twice) add('nav-current', 'warn', n.twice.selector, `"${n.twice.text}" is marked as the current page too (aria-current="page"), besides the link to this page ("${n.twice.here}")`);
       if (n.colorOnly) add('nav-current', 'manual', n.colorOnly.selector, `current page "${n.colorOnly.text}" shows no measured difference to its neighbors except possibly color; check for an underline, bar, weight or shape (WCAG 1.4.1)`);
       if (n.clipped) add('nav-fit', 'warn', n.clipped.selector, `navigation link "${n.clipped.text}" is cut off by its container; collapse the navigation earlier or shorten the labels`);
       if (n.crossing) add('nav-fit', 'warn', n.crossing.selector, `navigation link "${n.crossing.text}" overlaps ${n.crossing.other}; collapse the navigation earlier or shorten the labels`);
@@ -1966,6 +2605,7 @@ async function checkWidth(cdp, url, width, args, outDir) {
 
     // 7. Style position (with --direction)
     if (args.style && p.style) for (const f of styleFindings(p.style, args.style, width === args.styleWidth)) add('style-position', f.severity, f.selector, f.detail);
+    if (args.measureStyle && p.style && width === args.measureWidth) args.measured = measureStyle(p.style, width, width === args.styleWidth);
 
     // 7b. Console and requests
     for (const c of console_) add('console', 'warn', c.kind, `${String(c.text).split('\n')[0].slice(0, 240)}${c.where ? ` (${c.where.slice(0, 160)})` : ''}`);
@@ -2049,6 +2689,59 @@ async function checkWidth(cdp, url, width, args, outDir) {
   }
 }
 
+// Hue families: colors whose hues lie within 25 degrees of each other count as one.
+function hueFamilies(colors) {
+  const sorted = [...colors].sort((a, b) => a.h - b.h);
+  const families = [];
+  for (const c of sorted) { const last = families[families.length - 1]; if (last && c.h - last[last.length - 1].h <= 25) last.push(c); else families.push([c]); }
+  if (families.length > 1 && families[0][0].h + 360 - families[families.length - 1][families[families.length - 1].length - 1].h <= 25) families[0].push(...families.pop());
+  return families;
+}
+
+// ---------------------------------------------------------------------------
+// Style position, measured (--measure-style): the stage each axis lands in on any page, with the numbers behind it,
+// so that references can set a direction (site-direction). The same measures as the style-position check.
+// ---------------------------------------------------------------------------
+function measureStyle(m, width, isRef) {
+  const stage = (axis, v) => (Object.entries(STYLE_AXES[axis]).find(([, [lo, hi]]) => v >= lo && v <= hi) || [null])[0];
+  const median = (vs) => { const s = [...vs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
+  const out = { width };
+  if (!isRef) for (const axis of ['density', 'type_contrast']) out[axis] = { stage: null, note: 'measured at 1024 px or wider; add such a width' };
+  else {
+    const pads = m.sections.map((x) => x.pad);
+    out.density = pads.length ? { stage: stage('density', median(pads)), median: median(pads), sections: pads.length } : { stage: null, note: 'no page section with vertical padding found' };
+    const ratio = m.top ? Math.round((m.top.px / m.body) * 100) / 100 : null;
+    out.type_contrast = ratio ? { stage: stage('type_contrast', ratio), ratio, largest: Math.round(m.top.px * 10) / 10, body: Math.round(m.body * 10) / 10, selector: m.top.selector } : { stage: null, note: 'no text found' };
+  }
+  // Shape: from buttons and inputs that show a box (fill, border or shadow). Boxes with rounded corners are counted
+  // beside them; square boxes are not, since page bands and images are square in every shape.
+  const controls = m.controls.filter((b) => b.boxed).map((b) => b.radius), boxes = m.boxes.map((b) => b.radius);
+  const from = controls.length ? controls : boxes;
+  out.shape = from.length
+    ? { stage: stage('shape', Math.round(median(from))), controls: { count: controls.length, median: controls.length ? median(controls) : null }, boxes: { count: boxes.length, median: boxes.length ? median(boxes) : null } }
+    : { stage: null, note: 'no button, input or box with corners found' };
+  const families = hueFamilies(m.colors);
+  out.color_budget = { stage: families.length <= 1 ? 'one-accent' : families.length === 2 ? 'two-families' : 'colorful', families: families.map((f) => ({ color: f[0].color, kind: f[0].kind, selector: f[0].selector, colors: f.length })) };
+  const big = m.images.filter((i) => i.share >= 10).sort((a, b) => b.share - a.share);
+  out.imagery = { stage: big.length ? null : 'type-only', images: big.slice(0, 3) };
+  if (big.length) out.imagery.note = 'photo or illustration: tell by the screenshot';
+  return out;
+}
+// The measured position, axis by axis: the stage, and what it was measured from.
+const measuredRows = (s) => {
+  const row = (axis, v, what) => ({ axis, stage: v.stage || '–', what: v.note && !what ? v.note : what });
+  const d = s.density, t = s.type_contrast, sh = s.shape, c = s.color_budget, im = s.imagery;
+  return [
+    row('density', d, d.median !== undefined && `median section padding ${d.median} px over ${d.sections} section(s)`),
+    row('type contrast', t, t.ratio !== undefined && `largest font size ${t.largest} px is ${t.ratio.toFixed(2)} times body size ${t.body} px (${t.selector})`),
+    row('shape', sh, sh.controls && [sh.controls.count ? `median corner radius ${sh.controls.median} px over ${sh.controls.count} button(s) and input(s)` : 'no button or input with a box; from boxes', sh.boxes.count ? `${sh.boxes.count} box(es) with rounded corners, median ${sh.boxes.median} px` : 'no box with rounded corners'].join('; ')),
+    row('color budget', c, c.families.length ? `${c.families.length} hue famil${c.families.length === 1 ? 'y' : 'ies'} besides neutrals: ${c.families.slice(0, 4).map((f) => `${f.color} (${f.kind} of ${f.selector})`).join(', ')}${c.families.length > 4 ? ', …' : ''}` : 'no hue besides neutrals'),
+    row('imagery', im, im.images.length ? `${im.note}; ${im.images.map((i) => `${i.selector} covers ${i.share} %`).join(', ')} of the first viewport` : 'no image of at least 10 % of the first viewport'),
+  ];
+};
+const measuredHead = (s) => `style position, measured at ${s.width} px (stages as in site-direction)`;
+const measuredLines = (s) => [`${measuredHead(s)}:`, ...measuredRows(s).map((r) => `  ${r.axis.padEnd(13)} ${r.stage.padEnd(13)} ${r.what}`)];
+
 // ---------------------------------------------------------------------------
 // Style position: compares what the probe measured with the confirmed stage per axis.
 // Density and type contrast depend on the viewport, so they are judged at one reference width only.
@@ -2072,11 +2765,7 @@ function styleFindings(m, style, isRef) {
   }
   if (style.color_budget) {
     const max = STYLE_AXES.color_budget[style.color_budget];
-    // Hue families: colors whose hues lie within 25 degrees of each other count as one.
-    const sorted = [...m.colors].sort((a, b) => a.h - b.h);
-    const families = [];
-    for (const c of sorted) { const last = families[families.length - 1]; if (last && c.h - last[last.length - 1].h <= 25) last.push(c); else families.push([c]); }
-    if (families.length > 1 && families[0][0].h + 360 - families[families.length - 1][families[families.length - 1].length - 1].h <= 25) families[0].push(...families.pop());
+    const families = hueFamilies(m.colors);
     if (families.length > max) warn('colors', `${families.length} hue families besides neutrals with color budget "${style.color_budget}" (${max}): ${families.map((f) => `${f[0].color} (${f[0].kind} of ${f[0].selector})`).slice(0, 5).join(', ')}`);
   }
   if (style.imagery) {
@@ -2153,7 +2842,7 @@ function cssEffectFindings(runs, patterns) {
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
-const ORDER = ['load', 'reflow', 'contrast', 'focus', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'line-height', 'line-length', 'number-break', 'address-break', 'image-alt', 'image-priority', 'image-upscaled', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
+const ORDER = ['load', 'compare', 'reflow', 'contrast', 'focus', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'line-height', 'line-length', 'number-break', 'address-break', 'image-alt', 'image-priority', 'image-upscaled', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
 const countBy = (fs_) => ({ error: fs_.filter((f) => f.severity === 'error').length, warn: fs_.filter((f) => f.severity === 'warn').length, manual: fs_.filter((f) => f.severity === 'manual').length });
 const summaryLine = (c, n, skipped = 0) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)${skipped ? `, ${skipped} of them not measured` : ''}`;
 // shared: findings reported at an earlier width that list this one in alsoAt. measured: the page loaded at this width.
@@ -2167,11 +2856,37 @@ function grouped(findings, widths, notMeasured = []) {
 // A width without findings of its own: not measured, nothing new, or clean. Only the last one may read as clean.
 const emptyNote = (g) => (!g.measured ? 'not measured' : g.shared ? `no further findings, ${g.shared} listed above also apply` : 'no findings');
 const also = (f) => (f.alsoAt && f.alsoAt.length ? ` (also at ${f.alsoAt.join(', ')})` : '');
+// With --compare: whether the old page has the finding too.
+const was = (f) => (f.old === 'same' ? ' [also in the old page]' : f.old === 'other' ? ` [in the old page: ${f.oldSeverity !== f.severity ? `${f.oldSeverity}, ` : ''}${f.oldDetail}]` : '');
 
 const cssEffectLines = (c) => [
   `css-effect: ${c.tested} declaration(s) tested in ${c.sheets.length} stylesheet(s): ${c.sheets.join(', ') || 'none'}`,
   `css-effect: left out as framework or core${c.skipped.length ? `: ${c.skipped.join(', ')}` : ': nothing'}`,
   `css-effect: ${c.noEffect} without effect, ${c.unmatched} rule(s) without a match, ${c.unchecked} declaration(s) not judged (states, pseudo-elements, container rules, inactive media, transitions)${c.capped ? `; stopped at ${CSS_EFFECT_CAP} declarations per width` : ''}`,
+];
+// The other checks on the old page: how many of its findings this page has too.
+const oldChecksText = (o) => (!o ? '' : o.failed ? `; the old page was not checked: ${o.failed}` : `; the same checks on the old page: ${o.findings} finding(s), ${o.same} the same here, ${o.other} another way here, ${o.gone.length} not here`);
+// The findings only the old page has, each once with the widths it has them at.
+const goneLines = (c) => {
+  const by = new Map();
+  for (const r of c.runs) {
+    for (const f of (r.oldChecks && r.oldChecks.gone) || []) {
+      const k = `${f.check}|${f.severity}|${f.selector}|${alike(f)}`;
+      if (by.has(k)) by.get(k).at.push(r.width);
+      else by.set(k, { f, at: [r.width] });
+    }
+  }
+  const list = [...by.values()];
+  return [
+    ...list.slice(0, COMPARE_LIST).map(({ f, at }) => `compare: only the old page has, at ${at.join(', ')} px: ${f.check} ${f.severity} ${f.selector}  ${f.detail}`),
+    ...(list.length > COMPARE_LIST ? [`compare: and ${list.length - COMPARE_LIST} more findings only the old page has`] : []),
+  ];
+};
+// One line per width: how many elements were paired and how many differ. The findings say which.
+const compareLines = (c) => [
+  `compare: old page ${c.url}; elements paired by tag and the classes both pages use, in document order`,
+  ...c.runs.map((r) => (r.paired === undefined ? `compare ${r.width} px: not compared` : `compare ${r.width} px: ${r.paired} element(s) paired (old page ${r.old}, new page ${r.new}); ${r.styled} with other styles, ${r.moved} with another box, ${r.text} with other text; ${r.onlyOld} part(s) only in the old page, ${r.onlyNew} only in the new one; height ${r.height[0]} px old, ${r.height[1]} px new; ${r.pixels ? `${r.pixels.areas} area(s) that look different without other styles or text` : 'pixels not compared'}${oldChecksText(r.oldChecks)}`)),
+  ...goneLines(c),
 ];
 function textReport(meta, findings) {
   const lines = [`render-check ${meta.url}`, `${meta.browser}, level ${meta.level.toUpperCase()}, color scheme ${meta.colorScheme}, reduced motion ${meta.reducedMotion ? 'emulated' : 'off'}`, ''];
@@ -2180,11 +2895,13 @@ function textReport(meta, findings) {
     lines.push(`${g.width} px${g.checks.length ? '' : `  ${emptyNote(g)}`}`);
     for (const c of g.checks) {
       lines.push(`  ${c.check}`);
-      for (const f of c.items) lines.push(`    ${f.severity.padEnd(6)} ${f.selector}  ${f.detail}${also(f)}`);
+      for (const f of c.items) lines.push(`    ${f.severity.padEnd(6)} ${f.selector}  ${f.detail}${also(f)}${was(f)}`);
     }
     lines.push('');
   }
   if (meta.cssEffect) lines.push(...cssEffectLines(meta.cssEffect), '');
+  if (meta.measured) lines.push(...measuredLines(meta.measured), '');
+  if (meta.compare) lines.push(...compareLines(meta.compare), '');
   if (meta.outDir) lines.push(`report and screenshots: ${meta.outDir}`, '');
   lines.push(summaryLine(countBy(findings), meta.widths.length, new Set(meta.notMeasured).size));
   return lines.join('\n') + '\n';
@@ -2201,10 +2918,19 @@ function mdReport(meta, findings) {
     l.push(`## ${g.width} px`, '', ...(g.measured ? [`![${g.width} px](${g.width}.png)`, ''] : []));
     if (!g.checks.length) { const note = emptyNote(g); l.push(`${note[0].toUpperCase()}${note.slice(1)}.`, ''); continue; }
     l.push('| Check | Severity | Element | Detail |', '| --- | --- | --- | --- |');
-    for (const ch of g.checks) for (const f of ch.items) l.push(`| ${f.check} | ${f.severity} | \`${esc(f.selector)}\` | ${esc(f.detail + also(f))} |`);
+    for (const ch of g.checks) for (const f of ch.items) l.push(`| ${f.check} | ${f.severity} | \`${esc(f.selector)}\` | ${esc(f.detail + also(f) + was(f))} |`);
     l.push('');
   }
   if (meta.cssEffect) l.push('## CSS effect', '', ...cssEffectLines(meta.cssEffect).map((x) => `- ${x.replace(/^css-effect: /, '')}`), '');
+  if (meta.measured) {
+    const head = measuredHead(meta.measured);
+    l.push(`## ${head[0].toUpperCase()}${head.slice(1)}`, '', '| Axis | Stage | Measured |', '| --- | --- | --- |', ...measuredRows(meta.measured).map((r) => `| ${r.axis} | ${r.stage} | ${esc(r.what)} |`), '');
+  }
+  if (meta.compare) {
+    l.push('## Compared with the old page', '', ...compareLines(meta.compare).map((x) => `- ${x.replace(/^compare: /, '')}`), '');
+    // The old page, and the new one with what looks different marked in magenta.
+    for (const r of meta.compare.runs) if (r.pixels?.images) l.push(`![${r.width} px, the old page](${r.pixels.images[0]}) ![${r.width} px, what looks different](${r.pixels.images[1]})`, '');
+  }
   return l.join('\n');
 }
 
@@ -2233,9 +2959,13 @@ async function main() {
         process.stderr.write(`render-check: no style position in ${args.direction} or the brand profile; style-position skipped\n`);
       }
     } catch (e) { usage(`direction ${args.direction}: ${e.message}`); }
-    // Density and type contrast are judged at the tested width closest to 1280 px, from 1024 px up.
+  }
+  // Density and type contrast are judged at the tested width closest to 1280 px, from 1024 px up. Without such a width
+  // the measured position is read at the widest one, without these two.
+  if (args.direction || args.measureStyle) {
     const wide = args.widths.filter((w) => w >= 1024);
     args.styleWidth = wide.length ? wide.reduce((a, b) => (Math.abs(b - 1280) < Math.abs(a - 1280) ? b : a)) : null;
+    args.measureWidth = args.styleWidth ?? Math.max(...args.widths);
   }
   // --out names the folder and the run writes into it, also over an older report. The default folder is a new one.
   let outDir = null;
@@ -2255,6 +2985,7 @@ async function main() {
   const all = [];
   if (args.cssEffect) args.cssEffectRuns = [];
   args.notMeasured = []; // widths at which the page did not load
+  args.compareRuns = [];
   try {
     cdp = await connect(chrome.info.webSocketDebuggerUrl);
     const seen = new Map();
@@ -2265,10 +2996,29 @@ async function main() {
       const fw = await checkWidth(cdp, args.url, w, args, outDir);
       const blocked = fw.length === 1 && fw[0].check === 'load' && fw[0].severity === 'error';
       if (shiftWidths.includes(w) && !blocked) fw.push(...await checkLayoutShift(cdp, args.url, w, args.timeout, args.colorScheme));
+      if (args.compare && !blocked) {
+        const c = await compareWidth(cdp, args.url, w, args, outDir);
+        // The old page gets the same checks, so that what it has too stands apart from what the move broke.
+        if (c.summary.paired !== undefined) {
+          const oldArgs = { ...args, cssEffect: false, style: null, measureStyle: false, notMeasured: [], noAnswer: false, finalUrl: undefined };
+          const before = await checkWidth(cdp, args.compare, w, oldArgs, null);
+          if (shiftWidths.includes(w)) before.push(...await checkLayoutShift(cdp, args.compare, w, args.timeout, args.colorScheme));
+          if (before.length === 1 && before[0].check === 'load' && before[0].severity === 'error') c.summary.oldChecks = { failed: before[0].detail };
+          else {
+            const gone = markOld(fw, before, c.sels, args.compare, args.url);
+            c.summary.oldChecks = { findings: before.length, same: fw.filter((f) => f.old === 'same').length, other: fw.filter((f) => f.old === 'other').length, gone };
+          }
+        }
+        fw.push(...c.findings);
+        args.compareRuns.push(c.summary);
+      }
+      const areas = new Map();
       for (const f of fw) {
         // The same finding at several widths is reported once, at the first width, with alsoAt.
-        // Sizes change with fluid type, so they don't make it a new finding.
-        const same = /^(?:target-size|layout-shift)$/.test(f.check) || (f.check === 'scroll-reveal' && f.severity === 'warn') ? '' : f.check === 'contrast' ? f.detail.replace(/\b\d+(?:\.\d+)?px\b/g, 'px') : f.detail;
+        let same = `${alike(f)}|${f.old || ''}|${f.oldSeverity || ''}|${f.oldDetail === undefined ? '' : alike(f, f.oldDetail)}`;
+        // An area that looks different has another size and place at each width: the first area of an element is the
+        // same finding as its first area at the other widths, the second as the second.
+        if (f.check === 'compare' && f.detail.startsWith('looks different from the old page')) { const n = (areas.get(f.selector) || 0) + 1; areas.set(f.selector, n); same = `area ${n}`; }
         const key = `${f.check}|${f.severity}|${f.selector}|${same}`;
         const first = seen.get(key);
         if (first) { if (first.width !== w && !first.alsoAt.includes(w)) first.alsoAt.push(w); continue; }
@@ -2294,6 +3044,8 @@ async function main() {
   if (args.finalUrl) args.finalUrl = printable(args.finalUrl);
   meta.finalUrl = args.finalUrl;
   meta.notMeasured = args.notMeasured;
+  if (args.compare) meta.compare = { url: printable(args.compare), runs: args.compareRuns };
+  if (args.measured) meta.measured = args.measured;
 
   if (args.directionOpen) {
     all.unshift({ width: args.widths[0], check: 'style-position', severity: 'warn', selector: 'direction', detail: 'the direction is not confirmed (confirmed_by is empty); until the user confirms it, only the rough drafts of variants are styled from it', alsoAt: [] });
@@ -2304,11 +3056,12 @@ async function main() {
   const cssEffect = args.cssEffect ? cssEffectFindings(args.cssEffectRuns, args.cssEffect) : null;
   if (cssEffect) { all.push(...cssEffect.findings); meta.cssEffect = cssEffect.summary; }
   const counts = countBy(all);
-  const cut = withoutLogin(args.url);
+  const cutNew = withoutLogin(args.url), cutOld = args.compare ? withoutLogin(args.compare) : (x) => x;
+  const cut = (x) => cutOld(cutNew(x));
   if (outDir) fs.writeFileSync(path.join(outDir, 'report.md'), cut(mdReport(meta, all)));
   let report;
   if (args.format === 'json') {
-    report = JSON.stringify({ tool: 'render-check', version: VERSION, url: meta.url, finalUrl: args.finalUrl, browser: meta.browser, level: args.level, colorScheme: args.colorScheme, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, findings: all }, null, 2) + '\n';
+    report = JSON.stringify({ tool: 'render-check', version: VERSION, url: meta.url, finalUrl: args.finalUrl, browser: meta.browser, level: args.level, colorScheme: args.colorScheme, reducedMotion: args.reducedMotion, widths: args.widths, outDir, style: args.style || undefined, summary: counts, cssEffect: cssEffect ? cssEffect.summary : undefined, compare: meta.compare, stylePosition: meta.measured, findings: all }, null, 2) + '\n';
   } else report = textReport(meta, all);
   report = cut(report);
   // The exit waits for the write: to a pipe it is asynchronous, and process.exit() right after it cuts a long report off
