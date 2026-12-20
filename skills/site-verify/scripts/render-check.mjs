@@ -33,6 +33,7 @@ const REVEAL_MIN = 3; // elements that fade in on scroll before it is a finding
 const LONG_CAP = 300; // texts tested per width with --long-content
 const LONG_BUDGET = 10000; // ms per width
 const LONG_LIST = 12; // findings listed per width
+const FOCUS_CAP = 60; // Tab stops walked per width
 const SLOW_4G = { offline: false, latency: 562.5, downloadThroughput: 188744, uploadThroughput: 86400 }; // the DevTools preset
 const CSS_EFFECT_CAP = 4000; // declarations tested per width
 const CSS_EFFECT_LIST = 80; // findings listed before the rest is summed up
@@ -594,7 +595,7 @@ function pageProbe(opts) {
   const exposed = (el) => !el.closest('[aria-hidden="true"], [inert]');
   const splitLayers = (v) => { const out = []; let d = 0, from = 0; for (let i = 0; i < v.length; i++) { if (v[i] === '(') d++; else if (v[i] === ')') d--; else if (v[i] === ',' && !d) { out.push(v.slice(from, i).trim()); from = i + 1; } } out.push(v.slice(from).trim()); return out; };
   const sample = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 50);
-  const out = { vw: docEl.clientWidth, sw: docEl.scrollWidth, title: document.title, overflow: [], gradient: [], animations: [], images: [], names: [], targets: [], text: [], viewport: null, hero: null, highPriority: 0, navs: [], style: null };
+  const out = { vw: docEl.clientWidth, sw: docEl.scrollWidth, title: document.title, overflow: [], gradient: [], animations: [], images: [], names: [], targets: [], leading: [], measure: [], split: [], addresses: [], upscaled: [], text: [], viewport: null, hero: null, highPriority: 0, navs: [], style: null };
 
   // 1. Reflow: outermost elements past the right edge; skip fixed subtrees and descendants of x-clipping boxes.
   if (out.sw > out.vw) {
@@ -660,8 +661,43 @@ function pageProbe(opts) {
     if (share < 0.15 || (out.hero && share <= out.hero.share)) continue;
     out.hero = { selector: sel(img), share, lazy: (img.getAttribute('loading') || '').toLowerCase() === 'lazy', high: prio === 'high', src: (img.currentSrc || img.getAttribute('src') || '').slice(0, 120) };
   }
+  // 4c. Images drawn larger than their file look soft; often a sizes attribute that no longer matches the layout.
+  // With w descriptors, naturalWidth is the width sizes asked for, not the file's: the chosen candidate's descriptor is.
+  for (const img of document.querySelectorAll('img')) {
+    if (!img.complete || !img.naturalWidth || !visible(img)) continue;
+    const src = img.currentSrc || img.src || '';
+    if (/^data:image\/svg|\.svg(?:[?#]|$)/i.test(src)) continue;
+    const r = img.getBoundingClientRect();
+    if (r.width < 32 || r.height < 32) continue;
+    // In a <picture> the file may come from a <source>: its srcset holds the descriptor, its sizes picked it.
+    let fileW = img.naturalWidth, sizes = img.getAttribute('sizes') || '';
+    const owners = [img, ...(img.parentElement && img.parentElement.tagName === 'PICTURE' ? img.parentElement.querySelectorAll('source[srcset]') : [])];
+    const set = owners.some((o) => o.getAttribute('srcset'));
+    found: for (const o of owners) {
+      for (const c of (o.getAttribute('srcset') || '').split(/,\s+/)) {
+        const [u, d = '1x'] = c.trim().split(/\s+/);
+        if (!u) continue;
+        let abs = '';
+        try { abs = new URL(u, document.baseURI).href; } catch {}
+        if (abs !== src) continue;
+        if (/^\d+w$/.test(d)) fileW = parseInt(d, 10);
+        else if (/^[\d.]+x$/.test(d)) fileW = img.naturalWidth * parseFloat(d);
+        sizes = o.getAttribute('sizes') || '';
+        break found;
+      }
+    }
+    const fileH = fileW * img.naturalHeight / img.naturalWidth;
+    const fit = getComputedStyle(img).objectFit;
+    const sx = r.width / fileW, sy = r.height / fileH;
+    const scale = (fit === 'contain' ? Math.min(sx, sy) : fit === 'scale-down' ? Math.min(sx, sy, 1) : fit === 'none' ? 1 / devicePixelRatio : Math.max(sx, sy)) * devicePixelRatio;
+    if (scale <= 1.15) continue;
+    // object-fit: cover on a box of another shape draws the whole file wider (or taller) than the box and cuts it.
+    const crop = fit === 'cover' && Math.max(sx, sy) / Math.min(sx, sy) > 1.1 ? { fileH: Math.round(fileH), drawnW: Math.round(fileW * Math.max(sx, sy)) } : null;
+    out.upscaled.push({ selector: sel(img), src: /^data:/.test(src) ? `${src.slice(0, src.indexOf(',') + 1)}…` : src.slice(0, 120), fileW: Math.round(fileW), w: Math.round(r.width), h: Math.round(r.height), scale: Math.round(scale * 100) / 100, srcset: set, sizes, crop });
+  }
   // 4c. Site navigation: is the current page marked, and do the links of the header navigation fit?
-  const here = (u) => u.origin + (u.pathname.replace(/\/+$/, '') || '/') + u.search;
+  // Origin and path; the query only where the link has one: a cache-busting ?v= on the page URL is no other page.
+  const here = (u) => u.origin + (u.pathname.replace(/\/+$/, '') || '/');
   const CUES = ['fontWeight', 'fontStyle', 'textDecorationLine', 'borderTopWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderRightWidth', 'borderBottomColor', 'backgroundColor', 'backgroundImage', 'boxShadow', 'outlineStyle'];
   // The text color itself is left out, also where a border only follows it through currentColor.
   const look = (el) => [el, el.parentElement].map((e) => {
@@ -705,7 +741,7 @@ function pageProbe(opts) {
       // Logo, language switcher and jump links may point at this page without being the current item.
       const hit = links.find((a) => {
         if (!(a.innerText || '').trim() || a.hasAttribute('hreflang') || a.hash || /#/.test(a.getAttribute('href')) || /logo|brand/i.test(a.className)) return false;
-        try { return here(new URL(a.href)) === here(new URL(location.href)); } catch { return false; }
+        try { const u = new URL(a.href), page = new URL(location.href); return here(u) === here(page) && (!u.search || u.search === page.search); } catch { return false; }
       });
       if (hit) n.missing = { selector: sel(hit), text: sample(hit.innerText) };
     } else {
@@ -755,11 +791,14 @@ function pageProbe(opts) {
     if (!nameOf(el)) out.names.push({ selector: sel(el), tag: el.tagName.toLowerCase(), href: (el.getAttribute('href') || '').slice(0, 100) });
   }
 
-  // 5. Target size (2.5.8): < 24 x 24 CSS px, except inline links inside running text.
+  // 5. Target size: below 24 x 24 CSS px (WCAG 2.5.8), and below the toolkit's hit area (site-polish: 44 x 44 on touch,
+  // taken as every width below 1024 px, and 40 x 40 from 1024 px). Inline links inside running text are exempt from both.
+  const hit = innerWidth < 1024 ? 44 : 40;
   for (const el of document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [role="button"]')) {
     if (!exposed(el) || !visible(el)) continue;
     const r = el.getBoundingClientRect();
-    if (r.width >= 24 && r.height >= 24) continue;
+    if (r.width >= hit && r.height >= hit) continue;
+    if (['checkbox', 'radio'].includes(el.type) && r.width >= 24 && r.height >= 24) continue; // their label is the hit area
     const cs = getComputedStyle(el);
     if (el.tagName === 'A' && cs.display === 'inline') {
       let block = el.parentElement;
@@ -767,7 +806,87 @@ function pageProbe(opts) {
       const own = (el.innerText || '').trim().length;
       if (block && (block.innerText || '').trim().length > own + 1) continue;
     }
-    out.targets.push({ selector: sel(el), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 });
+    out.targets.push({ selector: sel(el), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, wcag: r.width < 24 || r.height < 24, hit });
+  }
+
+  // 5b. Line height below the font size: lines overlap when the text wraps, and a link's box is lower than its text.
+  // An inherited line height in px (or computed from ex or rem on an ancestor) does not grow with a larger font size.
+  for (const el of document.body.querySelectorAll('*')) {
+    let own = false;
+    for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { own = true; break; }
+    if (!own || !exposed(el) || !visible(el)) continue;
+    const cs = getComputedStyle(el);
+    const fs = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight); // "normal" is NaN and passes
+    if (!fs || !(lh < fs * 0.8)) continue;
+    out.leading.push({ selector: sel(el), fs: Math.round(fs * 10) / 10, lh: Math.round(lh * 10) / 10, text: sample(el.textContent) });
+  }
+
+  // 5c. Line length of running text (site-polish: 45 to 75 characters): the box width over the average glyph width,
+  // or the whole text where it is shorter. Display sizes and small print are left out. An element whose text sits in
+  // block children (a list item holding paragraphs) is left to those children: its own box says nothing about a line.
+  const bodySize = parseFloat(getComputedStyle(document.body).fontSize) || 16;
+  const pen = document.createElement('canvas').getContext('2d');
+  const blockChild = (el) => [...el.children].some((c) => { const d = getComputedStyle(c).display; return d !== 'none' && d !== 'contents' && !d.startsWith('inline'); });
+  for (const el of document.querySelectorAll('p, li, dd, blockquote, figcaption')) {
+    if (!exposed(el) || !visible(el) || blockChild(el)) continue;
+    const cs = getComputedStyle(el);
+    const fs = parseFloat(cs.fontSize);
+    if (!fs || fs < bodySize * 0.85 || fs > bodySize * 1.35) continue;
+    const text = (el.innerText || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= 80) continue;
+    pen.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const glyph = pen.measureText(text).width / text.length;
+    const box = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!glyph || box <= 0) continue;
+    const line = Math.min(text.length, Math.round(box / glyph));
+    if (line > 80) out.measure.push({ selector: sel(el), chars: line, text: sample(text), em: Math.round((70 * glyph / fs) * 2) / 2 });
+  }
+
+  // 5d. A number split over two lines: a price, time, year or count with its first digits at the end of one line and
+  // the rest on the next. Text that may break anywhere (overflow-wrap: anywhere, word-break: break-all) lets a flex or
+  // grid child shrink below its longest word, and the browser then breaks inside the number.
+  const digits = /[£$€¥₹]?\d(?:[\d.,:]*\d)?%?/g;
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node && out.split.length < 40; node = texts.nextNode()) {
+    const el = node.parentElement;
+    if (!el || !/\d/.test(node.nodeValue) || !exposed(el) || !visible(el) || el.closest('script, style, svg, pre, code')) continue;
+    for (const m of node.nodeValue.matchAll(digits)) {
+      if (m[0].length < 2) continue;
+      const range = document.createRange();
+      const lines = (from, to) => { range.setStart(node, from); range.setEnd(node, to); return [...range.getClientRects()].filter((x) => x.width > 0).map((x) => x.top + x.height / 2); };
+      // One measurement for the whole number; only a number on more than one line is measured digit by digit.
+      const all = lines(m.index, m.index + m[0].length);
+      if (all.length < 2 || Math.max(...all) - Math.min(...all) < 2) continue;
+      const first = lines(m.index, m.index + 1)[0];
+      if (first === undefined) continue;
+      for (let i = 1; i < m[0].length; i++) {
+        const mid = lines(m.index + i, m.index + i + 1)[0];
+        if (mid === undefined || Math.abs(mid - first) < 2) continue;
+        out.split.push({ selector: sel(el), text: m[0], at: i });
+        break;
+      }
+    }
+  }
+
+  // 5e. An email or web address split between two letters. overflow-wrap: anywhere or break-word keeps a long address
+  // inside a narrow column, but breaks it at any letter; a break after the @, at a dot, a hyphen or a slash still reads.
+  const address = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/g;
+  const atext = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = atext.nextNode(); node && out.addresses.length < 20; node = atext.nextNode()) {
+    const el = node.parentElement;
+    if (!el || !/@|https?:|www\./.test(node.nodeValue) || !exposed(el) || !visible(el) || el.closest('script, style, svg, pre, code')) continue;
+    for (const m of node.nodeValue.matchAll(address)) {
+      const range = document.createRange();
+      const mid = (i) => { range.setStart(node, m.index + i); range.setEnd(node, m.index + i + 1); const r = [...range.getClientRects()].find((x) => x.width > 0); return r ? r.top + r.height / 2 : undefined; };
+      const first = mid(0), last = mid(m[0].length - 1);
+      if (first === undefined || last === undefined || Math.abs(last - first) < 2) continue;
+      for (let i = 1, prev = first; i < m[0].length; i++) {
+        const y = mid(i);
+        if (y === undefined || Math.abs(y - prev) < 2) { if (y !== undefined) prev = y; continue; }
+        if (/[\p{L}\p{N}]/u.test(m[0][i - 1]) && /[\p{L}\p{N}]/u.test(m[0][i])) out.addresses.push({ selector: sel(el), text: m[0], at: i });
+        break;
+      }
+    }
   }
 
   // 7. Style position (with --direction): what the page really renders on each axis.
@@ -1123,7 +1242,19 @@ function cssEffectProbe(opts) {
     return before.some((v, i) => v !== after[i]);
   };
   const again = []; // declarations without effect or without a match: tested once more in the earlier states of the page
+  // Etch writes its core defaults into the project's stylesheet: zero specificity, there to be overridden, not the project's.
+  const CORE = /^:where\(\[data-etch-element(?:="[^"]*")?\]\)$/;
+  const core = new Set();
+  // A var() without a fallback whose custom property is not defined on any of the elements: the declaration is
+  // invalid at computed-value time, the reason it changes nothing.
+  const undefinedVar = (text, sample) => {
+    for (const m of text.matchAll(/var\(\s*(--[\w-]+)\s*(,)?/g)) {
+      if (!m[2] && sample.every((e) => getComputedStyle(e).getPropertyValue(m[1]) === '')) return m[1];
+    }
+    return '';
+  };
   const styleRule = (rule, sheet, key, ctx, selector) => {
+    if (CORE.test(selector.trim())) { core.add(sheet); return; }
     const st = rule.style;
     const saved = st.cssText;
     const decls = split(saved);
@@ -1149,7 +1280,7 @@ function cssEffectProbe(opts) {
       }
       const twins = (places.get(`${selector}|${text}`) || []);
       const dup = twins.length > 1 ? [...new Set(twins.filter((x) => x !== sheet))].slice(0, 2).join(', ') || 'this stylesheet' : '';
-      const entry = { key: `${key}|${prop}`, sheet, selector, text, status, n: els ? els.length : 0, sampled: sample.length, dup };
+      const entry = { key: `${key}|${prop}`, sheet, selector, text, status, n: els ? els.length : 0, sampled: sample.length, dup, undef: status === 'no-effect' && sample.length ? undefinedVar(text, sample) : '' };
       out.decls.push(entry);
       if ((status === 'no-effect' || status === 'unmatched') && !SKIP_PROP.test(prop)) again.push({ entry, st, saved, prop, text });
     }
@@ -1186,6 +1317,7 @@ function cssEffectProbe(opts) {
     out.sheets.push(name);
     walk(rules, name, `${index}:${name}`, { active: mediaOn(sh.media), unchecked: false, parent: '' });
   }
+  for (const name of core) out.others.push(`Etch core defaults in ${name} (:where([data-etch-element]))`);
   // A declaration can be the start state of something a script changes later: `.reveal { opacity: 0 }` under
   // `.reveal.is-in { opacity: 1 }` has no effect once the page was scrolled through. So what had no effect, or no match,
   // is tested again with the classes and inline styles the page had before, and counts as without effect only when it
@@ -1260,6 +1392,116 @@ async function scrollThrough() {
   // Overlays and stacked slides are transparent on purpose: only elements in the normal flow count as stuck.
   const stuck = [...waiting].filter((e) => /^(?:static|relative)$/.test(getComputedStyle(e).position) && (e.innerText || '').trim().length >= 20).map(name);
   return { revealed, stuck };
+}
+
+// ---------------------------------------------------------------------------
+// Focus: run after each Tab press. Reads the rings of the focused element (its outline and box-shadow rings) and the
+// ground under each ring on every side, from the elements painted there (elementsFromPoint): a transparent header over a
+// dark band is read as it is drawn. Running transitions are finished first, so a ring that fades in is read at its end
+// color. An element without a ring is remembered and judged once focus has left it: does anything else change on focus
+// (color, background, border, underline, ::before and ::after, its first children, the elements next to it, the parent)?
+// Must be self-contained.
+// ---------------------------------------------------------------------------
+function focusProbe(blurFirst) {
+  const docEl = document.documentElement;
+  if (blurFirst && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+  const sel = (node) => {
+    const parts = [];
+    let e = node;
+    for (let i = 0; i < 3 && e && e.nodeType === 1 && e !== document.body && e !== docEl; i++) {
+      let t = e.tagName.toLowerCase();
+      if (e.id) { parts.unshift(t + '#' + CSS.escape(e.id)); break; }
+      const cls = [...e.classList].slice(0, e === node ? 4 : 2);
+      if (cls.length) t += '.' + cls.map((c) => CSS.escape(c)).join('.');
+      parts.unshift(t);
+      e = e.parentElement;
+    }
+    return parts.join(' > ');
+  };
+  // Finish transitions and animations so the end state is read. On the parent only its own, its subtree may be the page.
+  const finish = (node, subtree) => {
+    try { for (const a of node.getAnimations({ subtree })) { try { a.finish(); } catch (e) { /* infinite */ } } } catch (e) { /* no Web Animations */ }
+  };
+  const settle = (node) => {
+    finish(node, true);
+    for (const n of [node.previousElementSibling, node.nextElementSibling]) if (n) finish(n, true);
+    if (node.parentElement) finish(node.parentElement, false);
+  };
+  const look = (node, pseudo) => {
+    const c = getComputedStyle(node, pseudo);
+    return [c.color, c.backgroundColor, c.backgroundImage, c.textDecorationLine, c.textDecorationColor, c.borderTopColor, c.borderBottomColor, c.borderBottomWidth, c.outlineStyle, c.outlineColor, c.boxShadow, c.opacity, c.transform, c.fill, c.stroke, c.fontWeight, pseudo ? `${c.content} ${c.width} ${c.height}` : ''].join('|');
+  };
+  const snap = (node) => {
+    const around = [node.previousElementSibling, node.nextElementSibling, node.parentElement].filter(Boolean);
+    const kids = [...node.querySelectorAll('*')].slice(0, 6);
+    return [look(node), look(node, '::before'), look(node, '::after'), ...kids.map((k) => look(k)), ...around.flatMap((n) => [look(n), look(n, '::before'), look(n, '::after')])].join('/');
+  };
+  const wait = (window.__rcFocusWait = window.__rcFocusWait || []);
+  const judged = [];
+  for (let i = wait.length - 1; i >= 0; i--) {
+    const w = wait[i];
+    if (w.node === el) continue;
+    settle(w.node);
+    judged.push({ selector: w.selector, text: w.text, changed: snap(w.node) !== w.snap });
+    wait.splice(i, 1);
+  }
+  if (!el || el === document.body || el === docEl) return { judged };
+  window.__rcFocusN = window.__rcFocusN || 0;
+  if (!el.hasAttribute('data-rc-focus')) el.setAttribute('data-rc-focus', String(++window.__rcFocusN));
+  const base = { id: el.getAttribute('data-rc-focus'), selector: sel(el), text: (el.innerText || el.getAttribute('aria-label') || el.value || el.getAttribute('title') || '').trim().replace(/\s+/g, ' ').slice(0, 40) };
+  settle(el);
+  const cs = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  if ((r.width > 0 || r.height > 0) && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)) return { judged, cur: { ...base, kind: 'off-screen' } };
+  // outline-style auto is the browser's own ring, drawn in two colors to show on any ground.
+  if (cs.outlineStyle === 'auto') return { judged, cur: { ...base, kind: 'auto' } };
+  const rings = [];
+  const ow = parseFloat(cs.outlineWidth) || 0;
+  if (cs.outlineStyle !== 'none' && cs.outlineStyle !== 'hidden' && ow >= 1) rings.push({ color: cs.outlineColor, at: (parseFloat(cs.outlineOffset) || 0) + ow / 2 });
+  if (cs.boxShadow && cs.boxShadow !== 'none') {
+    for (const sh of cs.boxShadow.split(/,(?![^(]*\))/)) {
+      const color = (sh.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}/i) || [])[0];
+      const [x = 0, y = 0, blur = 0, spread = 0] = sh.replace(color || '', '').split(/\s+/).filter((v) => /px$/.test(v)).map(parseFloat);
+      if (color && spread >= 1 && blur <= 1 && Math.abs(x) < 1 && Math.abs(y) < 1) rings.push({ color, at: /\binset\b/.test(sh) ? -spread / 2 : spread / 2 });
+    }
+  }
+  // An invisible control (a checkbox at opacity 0, a 1 px input) shows focus on something else: judge it by what changes.
+  const hidden = parseFloat(cs.opacity) === 0 || cs.visibility === 'hidden' || (r.width <= 2 && r.height <= 2);
+  if (!rings.length || hidden) {
+    wait.push({ node: el, snap: snap(el), selector: base.selector, text: base.text });
+    return { judged, cur: { ...base, kind: 'none' } };
+  }
+  const ctx = (window.__rcFocusCtx = window.__rcFocusCtx || document.createElement('canvas').getContext('2d', { willReadFrequently: true }));
+  const rgba = (c) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = '#000';
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
+  };
+  // The ground at a point: background colors of what is painted there, from the top down to the first opaque one.
+  const groundAt = (x, y) => {
+    let image = false;
+    const layers = [];
+    for (const n of document.elementsFromPoint(x, y)) {
+      if (/^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/.test(n.tagName)) { image = true; break; }
+      const ns = getComputedStyle(n);
+      if (ns.backgroundImage && ns.backgroundImage !== 'none') image = true;
+      const c = rgba(ns.backgroundColor);
+      if (c.a > 0) { layers.push(c); if (c.a >= 1) break; }
+    }
+    return { layers: layers.reverse(), image };
+  };
+  const out = rings.map((ring) => {
+    const at = ring.at;
+    const pts = [[r.left - at, r.top + r.height / 2], [r.right + at, r.top + r.height / 2], [r.left + r.width / 2, r.top - at], [r.left + r.width / 2, r.bottom + at]]
+      .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+    return { color: rgba(ring.color), grounds: pts.map(([x, y]) => groundAt(x, y)) };
+  });
+  return { judged, cur: { ...base, kind: 'ring', rings: out } };
 }
 
 // ---------------------------------------------------------------------------
@@ -1403,8 +1645,11 @@ async function checkLayoutShift(cdp, url, width, timeout, colorScheme) {
     const movers = new Map();
     for (const x of data.shifts) {
       const big = x.nodes.reduce((a, b) => (b.area > a.area ? b : a));
-      const font = data.fonts.find((f) => x.t - f.t > -50 && x.t - f.t < 300);
-      const cause = x.img ? `${x.img} has no reserved size (width and height, or aspect-ratio)` : x.inserted ? `${x.inserted} was inserted without reserved space` : font ? `the web font "${font.family}" replaced the fallback` : null;
+      // Every font that finished in the window is named: fonts preloaded together arrive together, and the first one
+      // in the list is not the one that moved the text more often than the others.
+      const fonts = [...new Set(data.fonts.filter((f) => x.t - f.t > -50 && x.t - f.t < 300).map((f) => `"${f.family}"`))];
+      const fontCause = fonts.length > 1 ? `the web fonts ${fonts.slice(0, -1).join(', ')} and ${fonts.at(-1)} replaced their fallbacks` : fonts.length ? `the web font ${fonts[0]} replaced the fallback` : null;
+      const cause = x.img ? `${x.img} has no reserved size (width and height, or aspect-ratio)` : x.inserted ? `${x.inserted} was inserted without reserved space` : fontCause ? `${fontCause}; a fallback @font-face with size-adjust tuned to the web font keeps the line breaks` : null;
       const g = movers.get(big.name) || { value: 0, n: 0, t: x.t, big, cause: null, control: false };
       g.value += x.value; g.n++; g.cause = g.cause || cause; g.control = g.control || x.nodes.some((y) => y.control);
       if (Math.hypot(big.dx, big.dy) > Math.hypot(g.big.dx, g.big.dy)) g.big = big;
@@ -1671,6 +1916,9 @@ async function checkWidth(cdp, url, width, args, outDir) {
       else if (!p.hero.high) add('image-priority', 'warn', p.hero.selector, `largest image in the first viewport has no fetchpriority="high" (${p.hero.src || 'no src'}); set it so the browser fetches this image first`);
     }
     if (p.highPriority > 2) add('image-priority', 'warn', 'img[fetchpriority=high]', `${p.highPriority} images with fetchpriority="high"; keep it to one or two, more cancels the effect`);
+    const upscaled = new Map();
+    for (const u of p.upscaled) if (!upscaled.has(u.selector) || u.scale > upscaled.get(u.selector).scale) upscaled.set(u.selector, u);
+    for (const u of [...upscaled.values()].slice(0, 20)) add('image-upscaled', 'warn', u.selector, `drawn ${u.scale}× larger than its file (${u.fileW} px wide, shown ${u.w} × ${u.h} px${u.src ? `: ${u.src}` : ''}), so it looks soft; ${u.crop ? `object-fit: cover fills the ${u.w} × ${u.h} box with a file of ${u.fileW} × ${u.crop.fileH} px, drawn ${u.crop.drawnW} px wide and cut to the box: give the files the shape of the box (crop them), or let sizes name the drawn width` : u.srcset ? `the browser picked this file from srcset by sizes="${u.sizes || '100vw (none given)'}": make sizes match the width the image has at this viewport` : 'serve a larger file, or srcset and sizes'}`);
 
     // 4c. Navigation
     for (const n of p.navs) {
@@ -1684,13 +1932,27 @@ async function checkWidth(cdp, url, width, args, outDir) {
     // 5. Target size
     const targets = new Map(); // same selector, same problem: one finding with the count and the smallest element
     for (const t of p.targets) {
-      const g = targets.get(t.selector);
-      if (!g) targets.set(t.selector, { ...t, n: 1 });
+      const k = `${t.selector}|${t.wcag}`, g = targets.get(k);
+      if (!g) targets.set(k, { ...t, n: 1 });
       else { g.n++; if (t.w * t.h < g.w * g.h) { g.w = t.w; g.h = t.h; } }
     }
-    p.targets = [...targets.values()];
-    for (const t of p.targets.slice(0, 40)) add('target-size', 'warn', t.selector, `${t.n > 1 ? `${t.n} elements, smallest ` : ''}${t.w} × ${t.h} px, below 24 × 24 (WCAG 2.5.8; check spacing exception)`);
+    p.targets = [...targets.values()].sort((a, b) => b.wcag - a.wcag);
+    for (const t of p.targets.slice(0, 40)) add('target-size', 'warn', t.selector, `${t.n > 1 ? `${t.n} elements, smallest ` : ''}${t.w} × ${t.h} px, ${t.wcag ? 'below 24 × 24 (WCAG 2.5.8; check spacing exception)' : `below the toolkit's hit area (44 × 44 px below 1024 px wide, 40 × 40 px from 1024 px; site-polish), though above the 24 × 24 of WCAG 2.5.8`}`);
     if (p.targets.length > 40) add('target-size', 'warn', '…', `${p.targets.length - 40} more small targets`);
+
+    // 5b. Line height, line length
+    const leading = new Map();
+    for (const l of p.leading) if (!leading.has(l.selector)) leading.set(l.selector, l);
+    for (const l of [...leading.values()].slice(0, 20)) add('line-height', 'warn', l.selector, `line height ${l.lh} px for ${l.fs} px text ("${l.text}"): lines overlap when it wraps, and a link or button gets a box lower than its text; set a line height on this element (an inherited px or ex-based value does not grow with the font size)`);
+    const measure = new Map();
+    for (const m of p.measure) if (!measure.has(m.selector) || m.chars > measure.get(m.selector).chars) measure.set(m.selector, m);
+    const split = new Map();
+    for (const x of p.split) if (!split.has(x.selector)) split.set(x.selector, x);
+    for (const x of [...split.values()].slice(0, 20)) add('number-break', 'warn', x.selector, `"${x.text}" is split over two lines ("${x.text.slice(0, x.at)}" | "${x.text.slice(x.at)}"): a number, price or time stays on one line; white-space: nowrap on it (a <data>, <time> or span around it). overflow-wrap: anywhere and word-break: break-all let a flex or grid child shrink until the number breaks`);
+    const addresses = new Map();
+    for (const x of p.addresses) if (!addresses.has(x.selector)) addresses.set(x.selector, x);
+    for (const x of [...addresses.values()].slice(0, 20)) add('address-break', 'warn', x.selector, `"${x.text}" breaks between two letters ("${x.text.slice(0, x.at)}" | "${x.text.slice(x.at)}"): an email or web address may break after its @, at a dot or a slash, not inside a word; give it the width it needs (the label above it, not beside it) or put a <wbr> after the @. overflow-wrap: anywhere and break-word break it at any letter once the column is narrower than the address`);
+    for (const m of [...measure.values()].slice(0, 20)) add('line-length', 'warn', m.selector, `about ${m.chars} characters per line ("${m.text}"); 45 to 75 read best: limit the width of this text, for example max-inline-size: ${m.em}em (about 70 characters in this font; ch counts the digit 0 and gives longer lines)`);
 
     // 6. Viewport meta
     if (p.viewport === null) add('viewport-meta', 'warn', 'meta[name=viewport]', 'missing; phones render a 980 px layout and zoom out');
@@ -1725,6 +1987,53 @@ async function checkWidth(cdp, url, width, args, outDir) {
         for (const x of hits.slice(0, LONG_LIST)) add('long-content', 'warn', x.selector, `with "${x.word}" added, "${x.text}" ${x.problem}; let it wrap (overflow-wrap: anywhere, min-width: 0 on flex and grid children, no fixed height)`);
         if (lc.result.value.stopped) add('long-content', 'manual', 'page', `stopped after ${lc.result.value.tested} texts; the rest of the page was not tested`);
       }
+    }
+    // 8c. Focus: walk the page with Tab as a keyboard user does, so :focus-visible applies. Each ring is compared with
+    // the ground under it (WCAG 1.4.11, 3:1 for the indicator); an element without a ring is reported only when nothing
+    // else changes on focus (WCAG 2.4.7). After the screenshot: the walk scrolls the page and finishes transitions.
+    {
+      await s('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+      const key = (type) => s('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+      const probe = async (blurFirst) => (await s('Runtime.evaluate', { expression: `(${focusProbe})(${blurFirst})`, returnByValue: true })).result?.value || {};
+      const found = new Map();
+      const judge = (list) => {
+        for (const j of list || []) if (!j.changed) found.set(`none ${j.selector}`, ['manual', j.selector, `nothing changes when it gets focus${j.text ? ` ("${j.text}")` : ''}: no outline and no ring, and color, background, border, underline, ::before and ::after stay as they are; give :focus-visible an outline (WCAG 2.4.7)`]);
+      };
+      const white = { r: 255, g: 255, b: 255, a: 1 };
+      let first = null, empty = 0;
+      for (let i = 0; i < FOCUS_CAP; i++) {
+        await key('rawKeyDown');
+        await key('keyUp');
+        const v = await probe(false);
+        judge(v.judged);
+        const r = v.cur;
+        if (!r) { if (++empty > 2) break; continue; }
+        empty = 0;
+        if (r.id === first) break;
+        if (first === null) first = r.id;
+        if (r.kind === 'off-screen') found.set(`off ${r.selector}`, ['manual', r.selector, `gets focus but stays off screen${r.text ? ` ("${r.text}")` : ''}: a keyboard user loses the focus; take hidden content out of the tab order (inert, hidden or display: none) until it is shown (WCAG 2.4.7)`]);
+        if (r.kind !== 'ring') continue;
+        // The worst side of each ring; the best ring counts (an outline plus a box-shadow in another color is one indicator).
+        let best = null;
+        for (const ring of r.rings) {
+          let worst = null;
+          for (const gr of ring.grounds) {
+            const bg = gr.layers.reduce((under, c) => over(c, under), white);
+            const fg = over(ring.color, bg);
+            const q = ratio(fg, bg);
+            if (!worst || q < worst.q) worst = { q, fg, bg, image: gr.image };
+          }
+          if (worst && (!best || worst.q > best.q)) best = worst;
+        }
+        if (!best || best.q >= 3) continue;
+        const pair = `${hex(best.fg)} on ${hex(best.bg)}`;
+        found.set(`${pair} ${r.selector}`, best.image
+          ? ['manual', r.selector, `focus ring ${pair}: ${fmtRatio(best.q)}, and an image is behind it: check the ring where it sits (3:1, WCAG 1.4.11)`]
+          : ['error', r.selector, `focus ring ${pair}: ${fmtRatio(best.q)}, below 3:1 (WCAG 1.4.11)${r.text ? ` ("${r.text}")` : ''}; give the ring the light text color on dark grounds (an outline-color per ground), or two rings: an outline plus a box-shadow in the color of the ground`]);
+      }
+      judge((await probe(true)).judged);
+      await s('Runtime.evaluate', { expression: `document.querySelectorAll('[data-rc-focus]').forEach((e) => e.removeAttribute('data-rc-focus')); window.__rcFocusWait = []` });
+      for (const [severity, selector, detail] of [...found.values()].slice(0, 20)) add('focus', severity, selector, detail);
     }
     // 9. CSS effect (opt-in), after the screenshot because it touches the stylesheets. Collected per width, combined in main.
     if (args.cssEffect) {
@@ -1830,7 +2139,7 @@ function cssEffectFindings(runs, patterns) {
   }
   for (const d of none.slice(0, CSS_EFFECT_LIST)) {
     const ws = Object.keys(d.at).filter((w) => d.at[w] === 'no-effect').map(Number);
-    add(ws[0], 'warn', `${d.sheet} › ${d.selector}`, `${d.text} changes nothing on ${d.sampled < d.n ? `${d.sampled} sampled of ${d.n}` : `the ${d.n}`} matched element(s); ${d.dup ? `the same declaration is also in ${d.dup}` : 'another rule or the default already gives this value'}`, ws.slice(1));
+    add(ws[0], 'warn', `${d.sheet} › ${d.selector}`, `${d.text} changes nothing on ${d.sampled < d.n ? `${d.sampled} sampled of ${d.n}` : `the ${d.n}`} matched element(s); ${d.undef ? `${d.undef} is not defined there, so the declaration falls back to the inherited or initial value: check the name` : d.dup ? `the same declaration is also in ${d.dup}` : 'another rule or the default already gives this value'}`, ws.slice(1));
   }
   if (none.length > CSS_EFFECT_LIST) add(w0, 'warn', '…', `${none.length - CSS_EFFECT_LIST} more declarations without effect`);
   if (unmatched.size) add(w0, 'manual', 'stylesheets', `${unmatched.size} rule(s) match nothing on this page (first: ${[...unmatched][0]}); check the other pages before deleting them`);
@@ -1844,7 +2153,7 @@ function cssEffectFindings(runs, patterns) {
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
-const ORDER = ['load', 'reflow', 'contrast', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'image-alt', 'image-priority', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
+const ORDER = ['load', 'reflow', 'contrast', 'focus', 'gradient-text', 'animation', 'reduced-motion', 'scroll-reveal', 'layout-shift', 'long-content', 'line-height', 'line-length', 'number-break', 'address-break', 'image-alt', 'image-priority', 'image-upscaled', 'accessible-name', 'nav-current', 'nav-fit', 'target-size', 'viewport-meta', 'style-position', 'css-no-effect', 'console'];
 const countBy = (fs_) => ({ error: fs_.filter((f) => f.severity === 'error').length, warn: fs_.filter((f) => f.severity === 'warn').length, manual: fs_.filter((f) => f.severity === 'manual').length });
 const summaryLine = (c, n, skipped = 0) => `render-check: ${c.error} error(s), ${c.warn} warning(s), ${c.manual} manual check(s) at ${n} width(s)${skipped ? `, ${skipped} of them not measured` : ''}`;
 // shared: findings reported at an earlier width that list this one in alsoAt. measured: the page loaded at this width.

@@ -106,7 +106,7 @@ Load `site-copy` and the language file. The short version:
 - Only the profile's families. One family plus at most one partner, used for one decision.
 - Hierarchy from size and color. Weights from the profile; where it names none, 400 to 700 and never 800–900.
 - Sentence case. Do not use uppercase labels with wide tracking unless the borrowed object is uppercase.
-- Tabular figures for numbers that update or align; one number format per screen.
+- Tabular figures for numbers that update or align, on the element that holds only the number; one number format per screen. In some text faces `tnum` also widens colons, commas and periods ("12 : 00", "£1 , 250 . 50"): check them on the render.
 - At most five sizes. Negative tracking only on display sizes.
 - Fluid sizes: the largest value is at most 2.5 times the smallest, both in `rem`, so zoom still reaches 200 % (lint `css/fluid-type-range`).
 - **Check:** count sizes and weights on the render; lint `design/heavy-weight`, `design/uppercase-tracking` clean; with `--direction`, `direction/type-contrast` clean.

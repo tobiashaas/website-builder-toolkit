@@ -2,3 +2,5 @@
 .text { color: #222; font-family: Inter, sans-serif; }
 .fade { animation: fade-in 200ms ease-out; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@font-face { font-family: "Inter fallback"; src: local("Arial"); size-adjust: 107%; ascent-override: 90%; }
+@font-face { font-family: "Lobster"; src: local("Lobster"), url("/fonts/lobster.woff2") format("woff2"); }

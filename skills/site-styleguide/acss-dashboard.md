@@ -80,7 +80,7 @@ An empty `…-link` means ACSS does not switch the link colour on that backgroun
 
 ## Change a font family
 
-In a connected Etch tab, read its skills first: where they say how fonts are registered on this site, that way wins over steps 2 and 3. Do the steps in this order. Once the dashboard names the new family, the site falls back to the system font until the files exist. The old family stays in place until step 7, so that the way back is the dashboard key alone.
+In a connected Etch tab, read its skills first: where they say how fonts are registered on this site, that way wins over steps 2 and 3. In Etch Studio with ACSS on, steps 2 and 3 are the dashboard's font slots: upload the woff2 files as assets and enter each in a slot (`font-N-family-name`, `font-N-src` with the asset URL, `font-N-format`, `font-N-weight`, a range such as `100 900` for a variable font); ACSS writes the `@font-face` rules. Do the steps in this order. Once the dashboard names the new family, the site falls back to the system font until the files exist. The old family stays in place until step 7, so that the way back is the dashboard key alone.
 
 1. **Files.** woff2, variable where possible, one file per subset (latin, latin-ext) with its `unicode-range`. Self-host them; no font CDN in production. Check the licence.
 2. **Upload** through the WordPress font library REST API (media upload rejects fonts):

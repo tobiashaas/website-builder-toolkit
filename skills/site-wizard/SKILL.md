@@ -18,7 +18,7 @@ Look before asking. Report what you found in a few lines:
 
 - `website-builder/setup.md` already present? Then show it and ask only what changed.
 - `website-builder/brand.md` (or a brand guide, style sheet, approved texts) present?
-- Stack: Automatic.css loaded (stylesheet, plugin, `automatic.css` in uploads)? Etch or Bricks in use (plugins, connector config, theme)? Tailwind or plain CSS?
+- Stack: Automatic.css loaded (stylesheet, plugin, `automatic.css` in uploads; in a connected Etch Studio tab, an `acss` skill in the tab's skill list: ACSS is a project switch there, and turning it on is the user's decision)? Etch or Bricks in use (plugins, connector config, theme)? Tailwind or plain CSS?
 - Language of existing content.
 - Design files mentioned or linked (Figma, Paper, Pencil)?
 - Existing site? Look at its home page and its navigation. The full inventory (`site-structure`) comes later, once the data folder exists.
@@ -52,7 +52,7 @@ In `site-design`, a new piece is built from the confirmed skeleton first; then t
 
 **F. Where the project data lives.** All files from this toolkit go into one folder named `website-builder/`, so their origin is clear and they don't collide with the project's own folders. Recommend:
 - a code project (static site, app, theme): `website-builder/` in the repository root;
-- a WordPress site edited through a builder (Etch, Bricks): a local working folder per site, for example `<workspace>/projects/<site>/website-builder/`, because the site itself has no local repository. Sessions for that site start in `<workspace>/projects/<site>/`, so that every skill and script finds `website-builder/`.
+- a site edited through a builder (Etch, Bricks, Etch Studio) that has no local repository: a local working folder per site, for example `<workspace>/projects/<site>/website-builder/`, because the site itself has no local repository. Sessions for that site start in `<workspace>/projects/<site>/`, so that every skill and script finds `website-builder/`.
 
 Note the address the pages are served at, and whether that is the live site, a staging copy or a local server. The checks run against it. Where the address asks for a login (HTTP Basic auth), note that it does and never the login: the user gives it for the run, as `https://user:password@host/`, and the scripts keep it out of their reports.
 
@@ -123,7 +123,7 @@ The first open box is the next step. Tick a box when its step is done. A step th
 - [ ] …
 ```
 
-- **Steps** is the row of the chosen mode from section A (the example is Full website): first the steps that run once, then one block per piece from section E with the steps that run per piece. The working agent has only this file, not this skill: write every step out for every piece, leave none implied, and keep the sentence above the list.
+- **Steps** is the row of the chosen mode from section A (the example is Full website): first the steps that run once, then one block per piece from section E with the steps that run per piece. A site of more than one page gets the once-step `- [ ] shared parts (site template, header, footer, data sources): site-direction and site-design` after site-structure; without it, the first page's direction decides them unseen. The working agent has only this file, not this skill: write every step out for every piece, leave none implied, and keep the sentence above the list.
 - `framework: plain` means own CSS with tokens (`plain-css.md` in `site-design`); `none` means no CSS is written in this run.
 
 Every skill reads this file first, ticks its step when it is done and names the next one.

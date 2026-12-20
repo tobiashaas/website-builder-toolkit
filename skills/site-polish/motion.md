@@ -43,6 +43,17 @@ If removing it reveals a jump in the layout, the animation was hiding a layout s
 
 Exits run about a quarter faster than entrances. If it feels slow, shorten it before changing anything else. Interactive motion must be interruptible: start from where the element is, never lock input. Enter from a slightly smaller size and transparent, never from zero size.
 
+## Page transitions
+
+Cross-document view transitions (`@view-transition { navigation: auto; }`) take a picture of the old page and of the new one and animate between the two.
+
+- Fade through the page color: the old page out first (about 140 ms, ease-in), then the new one in (about 260 ms, ease-out, delayed by the exit). When both fade at once, two headings stand on top of each other.
+- Give an element the same `view-transition-name` on both pages only when its box has the same size and crop on both. Otherwise the two pictures cross-fade and it shows twice; let it go with the page.
+- A named element that is off screen or under an open dialog is drawn over the page during the transition. Take its name away for that navigation: in `pageswap` on the old page, in `pagereveal` on the new one (a script in the `head`, without `defer`), `style.viewTransitionName = 'none'` until `viewTransition.finished`.
+- With reduced motion, no animation on the `::view-transition-*` pseudo-elements.
+
+Check a transition half way: in `pagereveal`, `event.viewTransition.ready.then(() => setTimeout(() => document.getAnimations().forEach((a) => a.pause()), 150))`; navigate by clicking a link, take a screenshot, and once more with a later pause. Remove the check afterwards.
+
 ## Expressive pages
 
 Showcase and event pages may choreograph one sequence. Write it as a timeline with named timings at the top of the file, keep it under about 2.5 s, give the eye a target throughout, and verify it frame by frame (see `site-verify`). One choreographed moment per page.

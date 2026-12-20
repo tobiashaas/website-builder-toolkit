@@ -1,13 +1,13 @@
 # Roadmap and open work
 
-State after 0.10.0 (2026-12-19). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
+State after 0.11.0 (2026-12-20). Items move to `CHANGELOG.md` when done. Changes follow `SCOPE.md`.
 
 ## Next
 
 - [ ] **Accessibility patterns:** tabs built by hand in Etch have no ARIA pattern in the toolkit yet.
 - [ ] **Performance checks in `render-check`:** page weight, largest images vs. displayed size, missing `loading="lazy"` below the fold, requests to other hosts on first load (fonts, scripts, video, maps), Largest Contentful Paint from the performance timeline (layout shift: done, `--layout-shift`). Done so far: `image-priority`, which takes the largest `img` of the first viewport as a stand-in for the LCP element; replace it with the real LCP entry.
 - [ ] **Field-test the style position:** one real page with two variants from different starting points; adjust the stage thresholds from what the reviewer measures.
-- [ ] **Second field test:** full wizard run on an Etch site (mode "Full website"), to test `site-etch` next to the skills Etch serves in the tab, and the flow from structure to verify.
+- [ ] **`--long-content` names the cause:** a grid without template columns, a flex column with `align-items: start`, `white-space: nowrap` on the element or a parent. The restaurant run needed three different fixes for the same finding.
 
 ## From the review of 0.8.1
 
@@ -25,10 +25,10 @@ Skills
 Scripts
 
 - [ ] `inventory`: a throttling server gives "broken page" errors; a sitemap over 5 MB and sitemap files past the 50th are dropped without notice; `Crawl-delay` is a pause per worker; an output folder that cannot be written crashes after the crawl; `<meta http-equiv="refresh">` and `nofollow` are neither followed nor reported; a page linked only from a folded query URL has no click depth; `SKILL.md` promises two things the script does not do.
-- [ ] `seo-check`: types of structured data that are never validated; hreflang codes and failed alternates; a URL behind a redirect is requested although `robots.txt` disallows it; a canonical in the HTTP `Link` header; valid BCP 47 tags reported as `invalid-lang`; a body over 5 MiB is cut without notice; a malformed inventory row crashes; `--from-inventory` still decides by redirect hops which rows are pages, `inventory` no longer does. Street and postal-code patterns for the comparison with the profile fit German addresses only.
+- [ ] `seo-check`: types of structured data that are never validated; hreflang codes and failed alternates; a URL behind a redirect is requested although `robots.txt` disallows it; a canonical in the HTTP `Link` header; valid BCP 47 tags reported as `invalid-lang`; a body over 5 MiB is cut without notice; a malformed inventory row crashes; `--from-inventory` still decides by redirect hops which rows are pages, `inventory` no longer does. Street and postal-code patterns for the comparison with the profile cover German and English addresses only.
 - [ ] `render-check`: `--reduced-motion` misses entrance animations; nothing inside shadow DOM or iframes is checked; `layout-shift` names an unrelated image as the cause; `scroll-reveal` reports working reveals; `accessible-name` counts hidden content; `target-size` measures the line box of inline links; `nav-fit` calls a closed dropdown cut off; the contrast cap is silent; a page that navigates by itself; a URL that is not HTML ends in a raw TypeError; `--chrome` with a file that is no browser; no time limit on the first connection to Chrome.
 - [ ] `render-check --css-effect`: rules with more than 60 declarations are never judged, and the summary names other reasons for them; a project file with `reset` in its name (`presets.css`) is left out as framework; rules from an `@import` carry the name of the importing stylesheet; with `--css-only`, stylesheets that only missed the pattern are listed as framework or core; the twin of a declaration is named only when selector and text are the same.
-- [ ] `contrast`: the verdict is for the unrounded color while the printed hex can have the opposite one; a single pair ignores the level of the profile; `--suggest` misses white and black; a profile with light and dark surfaces always fails; the out-of-sRGB note is missing in brand mode.
+- [ ] `contrast`: the verdict is for the unrounded color while the printed hex can have the opposite one; a single pair ignores the level of the profile; `--suggest` misses white and black; a profile with light and dark surfaces always fails (reproduced in the restaurant run, where one of the expected failures hid a real one: the accent on the dark surface at 1.38:1, the fill of the primary button there); the out-of-sRGB note is missing in brand mode.
 - [ ] `slop-lint`: `\u` escapes in JSON; the project language overrides a page's own `lang`; `setup.md` and direction files with a blank first line lose their front matter; files that are not UTF-8; `.less`, `.mjs`, `.cjs` are never linted; config keys that cannot be applied are accepted; `address_overrides` depend on the current folder; JSX sentences with `;` are dropped as code; `brand/address-sie` never matches "Ihr".
 - [ ] One profile parser in three places: `slop-lint` and `contrast` share a copy that a test compares; `seo-check` reads `name` with its own pattern.
 

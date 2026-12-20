@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prices in a row</title>
+<style>
+  body { margin: 0; font: 20px/1.5 Georgia, serif; color: #222; background: #fff; }
+  main { padding: 16px; }
+  /* The global rule for long words: lets a flex child shrink below its longest word. */
+  p, dt, dd { overflow-wrap: anywhere; }
+  dl { margin: 0 0 24px; }
+  .row { display: flex; gap: 16px; }
+  dt, dd { margin: 0; }
+  .kept data { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prices</h1>
+  <dl class="broken">
+    <div class="row">
+      <dt>Annual membership for two, with the evening lectures included</dt>
+      <dd>£1750</dd>
+    </div>
+  </dl>
+  <dl class="kept">
+    <div class="row">
+      <dt>Annual membership for two, with the evening lectures included</dt>
+      <dd><data value="1750">£1750</data></dd>
+    </div>
+  </dl>
+  <p>Open from 19:15, since 1902, 12.5 % of the price; a phone number 555 0199 may break at its space.</p>
+</main>
+</body>
+</html>
