@@ -41,9 +41,10 @@ Brand values (colors, fonts, scale ratios, radius, voice) come from the project'
 
 ## Color
 
-- **Contextual surfaces use the `bg--*` utility class, never `background: var(--bg-*)` in your own class.** The utility (`bg--ultra-light`, `bg--light`, `bg--dark`, `bg--ultra-dark`) also switches the colors inside it through Automatic Color Relationships, one per relationship the dashboard defines for that background: text, heading, link, link hover, button style, focus color, icon scheme. A relationship left empty there is not switched; link and focus colors often are. The variable alone paints the background and switches nothing.
+- **Contextual surfaces use the `bg--*` utility class, never `background: var(--bg-*)` in your own class.** The utility (`bg--ultra-light`, `bg--light`, `bg--dark`, `bg--ultra-dark`) also switches the colors inside it through Automatic Color Relationships, one per relationship the dashboard defines for that background: text, heading, link, link hover, button style, focus color, icon scheme. A relationship left empty there is not switched; link and focus colors often are. A link hover set to the link color is no hover at all: check that each surface's link hover differs from its link color and keeps 4.5:1 (in one project both were `--text-light` on `bg--dark`). The variable alone paints the background and switches nothing.
   - Fix: put `bg--dark` on the section, delete the `background` line and every manual `color` rule for headings and body text inside it. If a link or focus ring keeps the wrong color afterwards, the relationship is empty: fill it in the dashboard (`site-styleguide`), not with an override in the section class.
 - **Prefer contextual color tokens over palette tokens** for text and surfaces: `--text-dark`, `--text-dark-muted`, `--text-light`, `--text-light-muted`, `--bg-light`, `--bg-dark` and their ultra variants. Use `--white` / `--black` when you mean pure white or black.
+- **The compiled brand color is what counts.** With the dashboard option "Unify Brand Lightness" on, ACSS brings the brand colors to one lightness: `--primary` is then no longer the profile's hex and can fail a contrast the profile passed. After entering the brand colors, compare the compiled `--primary` with the profile; turn the option off, or check contrast on the compiled colors.
 - **Start with one brand family.** Try to build the whole design from `--primary` and its shades (`-ultra-light`, `-light`, `-semi-light`, `-semi-dark`, `-dark`, `-ultra-dark`, `-hover`) plus the neutral family. A lighter or darker take on the brand hue is a shade, not a second family.
   - Fix: before enabling `--secondary` or `--accent`, show which role the primary shades cannot fill.
 - **Shade usage on light surfaces:** text and meaningful graphics at `-semi-dark` or darker; light shades are washes and decoration only. The vivid base belongs on dark surfaces or large fills.
@@ -68,6 +69,7 @@ ACSS has no copy features. Apply `site-copy` and the brand profile's voice. One 
 
 - **Do not set `font-size`, `font-family`, `font-weight`, `line-height` or `letter-spacing` on headings or body text unless deliberately deviating.** ACSS sets them globally from the dashboard.
 - **Sizes come from the scale:** `--h1`…`--h6`, `--text-xs`…`--text-xxl`. A heading that should look smaller than its level uses the smaller token (`h2.card__title { font-size: var(--h4) }`). Derived sizes use `calc()` on a token, not a raw `rem`.
+- **A class that raises the font size of an element that is not a heading sets the line height with it** (`.contact__phone { font-size: var(--h2); line-height: var(--heading-line-height); }`). The text line height is `ex`-based and set on the root text, so it inherits as a fixed length: a 46 px phone link kept a 25 px line, its lines overlap when it wraps and its box is lower than its text. `render-check` reports it (`line-height`).
 - **Jump sizing (`--h1-to-h4`, `--text-xxl-to-m`) sparingly**, only when the default fluid range is visibly wrong.
 - **Custom typography that should stay tied to globals** uses the `--heading-*` / `--text-*` property tokens (for example `--heading-font-weight`, `--text-line-height`, `--text-letter-spacing`) where the export shows them.
 - **Scales are set as base size plus ratio (mobile and desktop) in the dashboard.** Never hand-author a step ladder in CSS.
@@ -77,10 +79,10 @@ ACSS has no copy features. Apply `site-copy` and the brand profile's voice. One 
 
 - **Grid-first whenever the parent owns the column geometry** (two-column splits, card rasters, label/value rows). Use `display: grid` on the parent; children carry no width, `flex-shrink` or `min-inline-size` guards.
 - **Column tokens:** `--grid-1`…`--grid-12` for equal columns, ratio tokens (`--grid-1-2`, `--grid-2-1`, `--grid-1-3`, `--grid-3-1`, `--grid-2-3`, `--grid-3-2`) for splits. Never `repeat(3, 1fr)` or `1fr 2fr` when a token exists.
-- **Mobile-first, range syntax:** the base rule is the stacked layout (a grid with no `grid-template-columns`), columns arrive with `@media (width >= to-rem(768px)) { grid-template-columns: var(--grid-2-3); }`. No `max-width` queries that unwind a desktop layout. This applies to every property, not only grid.
+- **Mobile-first, range syntax:** the base rule is the stacked layout, `grid-template-columns: var(--grid-1)` (`minmax(0, 1fr)`; a grid without a template sizes its one column to the longest word, which then pushes past the screen), columns arrive with `@media (width >= to-rem(768px)) { grid-template-columns: var(--grid-2-3); }`. No `max-width` queries that unwind a desktop layout. This applies to every property, not only grid.
 - **Flex only for content-sized rows that wrap** (buttons, badges, nav items, icon plus label) and simple vertical stacks with `gap`.
 - **Intrinsic grids** where column count should follow item width: `repeat(auto-fit, minmax(min(var(--_min), 100%), 1fr))` with a locally scoped `--_min`. Check the docs before using any packaged auto-grid utility; some builders drop it.
-- **Widths:** containers are `--content-width` by default; do not add random `max-width` to them. Narrower elements use `inline-size: 100%` plus `max-inline-size: var(--width-60)` (`--width-10`…`--width-90`).
+- **Widths:** containers are `--content-width` by default; do not add random `max-width` to them. Narrower elements use `inline-size: 100%` plus `max-inline-size: var(--width-60)` (`--width-10`…`--width-90`). The width tokens are shares of `--content-width`, not of the text: for running text (45 to 75 characters per line, `site-polish`) and the default content width of 85.375rem, `--width-40` gives about 65 characters of 16 to 18 px text, `--width-60` about 100. `render-check` reports lines past 80 (`line-length`).
 - **Logical properties:** `max-inline-size`, `padding-block`, `margin-inline`, not `max-width` / `padding-top`.
 - **px only through `to-rem()`** where the ACSS SCSS functions are available (Etch, ACSS-aware stylesheets). Raw `rem` values are allowed only where `to-rem()` is not compiled.
 
@@ -90,13 +92,13 @@ ACSS has no copy features. Apply `site-copy` and the brand profile's voice. One 
 - **Radius:** `var(--radius)` everywhere (plus `--radius-circle` for circles). One radius is the point; a second radius value is a brand decision recorded in the profile, written literally where used.
 - **Shadows:** use the shadow tokens your export shows (commonly `--box-shadow-1` to `--box-shadow-3`), and only where elevation means something.
 - **Links:** global link styling covers most cases. Custom link styles read the `--link-*` tokens. To change link behavior inside a container (for example underline in prose), set the `--link-*` variable on the container instead of writing new `a` rules.
-- **States:** focus styles must stay visible on every surface; check `:focus-visible` inside `bg--dark` sections.
+- **States:** focus styles must stay visible on every surface: the ring needs 3:1 against the color next to it, for each button variant, on the light surfaces and inside `bg--dark` sections. The button focus colors default to the light shade of the button color (`btn-primary-focus-color`: `--primary-light`), which can drop below 3:1 on a light surface; inside `bg--dark` the focus relationship takes over. Wait for the outline transition (about half a second) before you measure a ring.
 - **BEM for component classes,** utilities only for buttons, contextual backgrounds and accessibility helpers. Layout and spacing utilities in markup are a smell in token-driven projects; put the token on a class.
 
 ## Motion
 
 - **Use the transition tokens your export shows** (for example `--transition`, `--transition-duration`) instead of raw durations, so timing stays consistent site-wide.
-- **No `transition: all`.** Name the properties.
+- **No `transition: all`.** Name the properties. ACSS's own link and button transitions use `--transition`, which names no property, so they move everything, the focus ring included. In the dashboard, turn off the global option for links and buttons (`link-use-global-transition-option`, `btn-use-global-transition-option`) and set `link-transition` and `btn-transition` to the properties that change (`color`, `text-decoration-color`; `background-color`, `color`, `border-color`) with the duration and timing tokens.
 - **Every animation respects `prefers-reduced-motion`.** Provide a calm variant (opacity only), not a dead page.
 - Detail: `site-polish` (motion.md).
 

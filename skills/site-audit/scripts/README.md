@@ -257,6 +257,7 @@ In Markdown and plain text, words in quotes or emphasis and lines that list seve
 | `copy/button-period` | warn | core | Button text ends with a period. | Write button labels as verbs without end punctuation ("Send request"). |
 | `copy/change-without-reference` | info | core | Percentage change without a reference ("+12%" compared to what?). | Add the baseline and period ("+12% vs. Q1 2025") or drop the number. |
 | `copy/de-straight-quotes` | info | lang de | Straight quotes in German prose. | Use German quotation marks: „…“ (or »…« if the brand uses them). |
+| `copy/en-straight-apostrophe` | info | --lang en | Straight apostrophe in English prose. | Use ’ (the baker’s, don’t). |
 | `brand/banned-word` | error | brand | Word banned by the brand profile. | Rephrase without it (see banned_words in the brand profile). |
 | `brand/banned-phrase` | error | brand | Phrase banned by the brand profile. | Rephrase (see banned_phrases in the brand profile). |
 | `brand/claim-never` | error | brand | Claim the brand never makes. | Remove it; only state facts listed in the brand profile. |

@@ -612,6 +612,15 @@ const samePhone = (a, b) => {
 const streetKey = (s) => norm(String(s).replace(/stra(ß|ss)e\b/gi, 'str').replace(/\bstr\./gi, 'str')).replace(/\s+/g, '');
 const STREET_RE = /([\p{L}][\p{L}.\- ]{1,40}?(?:stra(?:ß|ss)e|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad|markt|road|street|avenue|lane|drive|way)\s+\d+\s?[a-z]?)\b/giu;
 const POSTAL_RE = /\b(\d{5})\s+([\p{Lu}][\p{L}\-]+)/gu;
+// Number first, as in English: "7 Orchard Row", "221B Baker Street", "1600 Bayview Avenue", "12 Main St."
+const STREET_WORDS = ['road', 'street', 'avenue', 'lane', 'drive', 'way', 'row', 'close', 'crescent', 'terrace', 'square', 'place', 'quay', 'parade', 'mews', 'gardens', 'court', 'hill', 'wharf', 'walk', 'grove', 'boulevard', 'highway', 'parkway', 'rd', 'st', 'ave', 'blvd', 'ln', 'dr', 'ct', 'pl', 'sq', 'hwy'];
+const STREET_FIRST_RE = new RegExp(String.raw`\b(\d{1,5}[A-Za-z]?\s+(?:[\p{Lu}][\p{L}'’\-]*\s+){1,4}(?:${STREET_WORDS.map((w) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`).join('|')})\.?)(?![\p{L}])`, 'gu');
+// UK postcodes ("SW1A 1AA", "M1 1AE") and US ZIP codes after a state ("IL 62704", "DC 20500-0001").
+const UK_POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/g;
+const US_ZIP_RE = /\b[A-Z]{2}\s+(\d{5}(?:-\d{4})?)\b/g;
+const streetsIn = (t) => [...t.matchAll(STREET_RE), ...t.matchAll(STREET_FIRST_RE)].map((m) => squash(m[1]));
+const postalsIn = (t) => [...t.matchAll(POSTAL_RE), ...t.matchAll(UK_POSTCODE_RE), ...t.matchAll(US_ZIP_RE)].map((m) => m[1]);
+const postKey = (s) => String(s).replace(/\s+/g, '').toUpperCase();
 const PHONE_LABEL_RE = /(?:telefon|tel|fon|phone|mobil|mobile|handy)\.?\s*:?\s*((?:\+|00|0)[\d\s/().\-–]{5,}\d)/gi;
 
 function readBrand(file) {
@@ -633,8 +642,8 @@ function readBrand(file) {
     for (const m of fact.matchAll(/(?:\+|00|0)\d[\d\s/().\-–]{4,}\d/g)) {
       if (labelPhone || /^(\+|00)/.test(m[0])) brand.phones.push(squash(m[0]));
     }
-    for (const m of fact.matchAll(STREET_RE)) brand.streets.push(squash(m[1]));
-    for (const m of fact.matchAll(POSTAL_RE)) brand.postals.push(m[1]);
+    brand.streets.push(...streetsIn(fact));
+    brand.postals.push(...postalsIn(fact));
   }
   for (const k of ['phones', 'streets', 'postals']) brand[k] = [...new Set(brand[k])];
   return brand;
@@ -814,7 +823,7 @@ function checkPage(pg, ctx) {
       if (b.name && nm && !nameKey(nm).includes(nameKey(b.name)) && !nameKey(b.name).includes(nameKey(nm))) mismatch(where, 'name', nm, b.name);
       if (b.phones.length) for (const t of getPath(node, 'telephone', deref).map(str).filter(Boolean)) if (!b.phones.some((x) => samePhone(x, t))) mismatch(where, 'telephone', t, b.phones.join(' / '));
       if (b.streets.length) for (const s of getPath(node, 'address.streetAddress', deref).map(str).filter(Boolean)) if (!b.streets.some((x) => streetKey(s).includes(streetKey(x)))) mismatch(where, 'streetAddress', s, b.streets.join(' / '));
-      if (b.postals.length) for (const s of getPath(node, 'address.postalCode', deref).map(str).filter(Boolean)) if (!b.postals.includes(s.trim())) mismatch(where, 'postalCode', s, b.postals.join(' / '));
+      if (b.postals.length) for (const s of getPath(node, 'address.postalCode', deref).map(str).filter(Boolean)) if (!b.postals.some((x) => postKey(x) === postKey(s))) mismatch(where, 'postalCode', s, b.postals.join(' / '));
     }
     const contactPhones = [...p.telLinks, ...[...p.contact.matchAll(PHONE_LABEL_RE)].map((m) => m[1])].map(squash);
     if (b.phones.length) {
@@ -827,12 +836,12 @@ function checkPage(pg, ctx) {
       }
     }
     if (b.streets.length) {
-      const found = [...new Set([...p.contact.matchAll(STREET_RE)].map((m) => squash(m[1])))];
+      const found = [...new Set(streetsIn(p.contact))];
       if (found.length && !found.some((s) => b.streets.some((x) => streetKey(s).includes(streetKey(x))))) mismatch('footer/contact', 'street', found.join(' / '), b.streets.join(' / '));
     }
     if (b.postals.length) {
-      const found = [...new Set([...p.contact.matchAll(POSTAL_RE)].map((m) => m[1]))];
-      if (found.length && !found.some((s) => b.postals.includes(s))) mismatch('footer/contact', 'postal code', found.join(' / '), b.postals.join(' / '));
+      const found = [...new Set(postalsIn(p.contact))];
+      if (found.length && !found.some((s) => b.postals.some((x) => postKey(x) === postKey(s)))) mismatch('footer/contact', 'postal code', found.join(' / '), b.postals.join(' / '));
     }
   }
 }

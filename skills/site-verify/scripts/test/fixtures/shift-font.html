@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Font shift</title>
+<style>
+@font-face{font-family:"Test Display";src:url(/font-a.ttf) format("truetype");font-display:swap}
+@font-face{font-family:"Test Text";src:url(/font-b.ttf) format("truetype");font-display:swap}
+body{margin:0;font:16px/1.5 monospace} h1{font-family:"Test Display",monospace} .lede{font:24px/1.3 "Test Text",monospace;width:300px} .below{height:300px;background:#eee}
+</style></head>
+<body><main><h1>Font shift</h1><p class="lede">A paragraph that wraps to more lines in the monospace fallback than in the web font that replaces it.</p><p class="below">Text below <a href="#x">with a link</a></p></main></body></html>

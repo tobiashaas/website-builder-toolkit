@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact rows</title>
+<style>
+  body { margin: 0; font: 20px/1.5 Georgia, serif; color: #222; background: #fff; }
+  main { padding: 16px; }
+  a { color: #1a4a8a; }
+  /* The global rule for long words: keeps an address inside its column, at any letter. */
+  a, p { overflow-wrap: anywhere; }
+  ul { width: 300px; margin: 0 0 24px; padding: 0; list-style: none; }
+  ul a { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 1rem; }
+  .above a { grid-template-columns: minmax(0, 1fr); gap: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contact</h1>
+  <ul class="beside">
+    <li><a href="mailto:bookings@kitchen.example"><span>Email</span> <span class="beside-value">bookings@kitchen.example</span></a></li>
+  </ul>
+  <ul class="wbr">
+    <li><a href="mailto:bookings@kitchen.example"><span>Email</span> <span class="wbr-value">bookings@<wbr>kitchen.example</span></a></li>
+  </ul>
+  <ul class="above">
+    <li><a href="mailto:bookings@kitchen.example"><span>Email</span> <span class="above-value">bookings@kitchen.example</span></a></li>
+  </ul>
+  <p>Write to bookings@kitchen.example or see www.kitchen.example for the menu.</p>
+</main>
+</body>
+</html>

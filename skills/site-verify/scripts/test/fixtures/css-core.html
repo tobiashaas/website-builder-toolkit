@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSS effect, builder core defaults and undefined custom properties</title>
+<link rel="icon" href="data:,">
+<style id="site">
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  /* Etch writes defaults like these into the project's own stylesheet. */
+  :where([data-etch-element="section"]) { display: flex; flex-direction: column; }
+  :where([data-etch-element="flex-div"]) { display: flex; }
+  .section { display: block; padding: 16px; }
+  .list { display: grid; gap: var(--space-2xs); }
+  .list-fallback { display: grid; gap: var(--space-xs, 8px); }
+</style>
+</head>
+<body>
+<section class="section" data-etch-element="section">
+  <ul class="list"><li>One</li><li>Two</li></ul>
+  <ul class="list-fallback"><li>One</li><li>Two</li></ul>
+</section>
+</body>
+</html>

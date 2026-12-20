@@ -9,3 +9,5 @@
   .feature-card { padding: var(--space-s); }
 }
 :root { --custom-accent: #ff6600; }
+/* A px fallback of a token is not an authored size: not reported. */
+.container { max-inline-size: var(--content-width, 1366px); margin-inline: auto; }

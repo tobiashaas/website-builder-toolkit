@@ -109,6 +109,9 @@ const server = http.createServer((req, res) => {
   else if (name === 'hang') { hanging.push(res); if (onHang) { const f = onHang; onHang = null; f(); } }
   else if (name === 'lazy.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'); }
   else if (name === 'tall.svg') setTimeout(() => { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>'); }, 1200);
+  // Two late web fonts from one file: bars.ttf, made for this test with fontTools (every ASCII letter a bar 0.4 em
+  // wide, no outlines from another font), so text set in it is far narrower than its monospace fallback.
+  else if (name === 'font-a.ttf' || name === 'font-b.ttf') setTimeout(() => { res.writeHead(200, { 'content-type': 'font/ttf' }); res.end(fs.readFileSync(path.join(fixtures, 'bars.ttf'))); }, 1200);
   else if (name.endsWith('.html') && fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file)); }
   else { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); }
 });
@@ -256,6 +259,29 @@ const shift = await run([`${base}/shift.html`, '--widths', '390', '--layout-shif
 test('layout-shift: image without size moves the text, cause named', () => has(shift, (f) => f.check === 'layout-shift' && /p\.text/.test(f.selector) && /200 px down/.test(f.detail) && /img\.late has no reserved size/.test(f.detail) && /links or buttons/.test(f.detail), 'shift missing'));
 const shiftOk = await run([`${base}/shift-ok.html`, '--widths', '390', '--layout-shift', ...common]);
 test('layout-shift: image with width and height is quiet', () => none(shiftOk, (f) => f.check === 'layout-shift', 'shift reported'));
+const shiftFont = await run([`${base}/shift-font.html`, '--widths', '390', '--layout-shift', ...common]);
+test('layout-shift: web fonts that arrive together are all named, with the remedy', () => has(shiftFont, (f) => f.check === 'layout-shift' && /p\.below/.test(f.selector) && /web fonts "Test (Display|Text)" and "Test (Display|Text)" replaced their fallbacks/.test(f.detail) && /size-adjust/.test(f.detail), 'font shift missing or one font named'));
+const numbers = await run([`${base}/number-break.html`, '--widths', '390', ...common]);
+test('number-break: a price split in a flex row is reported with the place of the break; nowrap and plain numbers are quiet', () => {
+  const n = find(numbers, (f) => f.check === 'number-break');
+  assert(n.length === 1 && /\.broken/.test(n[0].selector) && /"£1750" is split over two lines/.test(n[0].detail) && /white-space: nowrap/.test(n[0].detail), JSON.stringify(n));
+});
+const addresses = await run([`${base}/address-break.html`, '--widths', '390', ...common]);
+test('address-break: an email address broken between two letters beside its label is reported; a <wbr>, the label above it and running text are quiet', () => {
+  const a = find(addresses, (f) => f.check === 'address-break');
+  assert(a.length === 1 && /beside-value/.test(a[0].selector) && /"bookings@kitchen\.example" breaks between two letters/.test(a[0].detail) && /<wbr>/.test(a[0].detail), JSON.stringify(a));
+});
+const rings = await run([`${base}/focus-ring.html`, '--widths', '1024', ...common]);
+const focus = (severity) => find(rings, (f) => f.check === 'focus' && f.severity === severity);
+test('focus: a dark ring on a dark ground is an error with both colors', () => {
+  const r = focus('error');
+  assert(r.length === 1 && /\.lost/.test(r[0].selector) && /#222222 on #102a43/.test(r[0].detail) && /3:1/.test(r[0].detail), JSON.stringify(find(rings, (f) => f.check === 'focus')));
+});
+test('focus: nothing changing on focus and focus in an off-screen drawer are manual checks', () => {
+  const r = focus('manual');
+  assert(r.length === 2 && r.some((f) => /\.flat/.test(f.selector) && /nothing changes/.test(f.detail) && /2\.4\.7/.test(f.detail)) && r.some((f) => /\.away/.test(f.selector) && /off screen/.test(f.detail)), JSON.stringify(r));
+});
+test('focus: underline instead of a ring, a ring that fades in, a bar over a dark band, two rings and a label ring are quiet', () => none(rings, (f) => f.check === 'focus' && /underline|fade|on-band|double|check|kept|native|\.ring|under-rule/.test(f.selector), 'quiet case reported'));
 const long = await run([`${base}/long.html`, '--widths', '390', '--long-content', ...common]);
 const longHit = (re) => find(long, (f) => f.check === 'long-content' && re.test(f.selector));
 test('long-content: fixed button and clipped heading are reported', () => assert(/sticks out/.test(longHit(/fixed/)[0]?.detail) && /cut off/.test(longHit(/clip/)[0]?.detail), JSON.stringify(find(long, (f) => f.check === 'long-content'))));
@@ -266,15 +292,35 @@ test('scroll-reveal: leftover start state is a manual check, a hover overlay is 
 test('without the flags no slow load and no changed texts', () => none(rev, (f) => /layout-shift|long-content/.test(f.check), 'ran without flag'));
 
 // Navigation: current page marked, links fit in the header.
-const nav = await run([`${base}/nav-bad.html`, '--widths', '390,1280', ...common]);
+// The page URL carries a query string (a cache-busting ?v=), the links do not: still the same page.
+const nav = await run([`${base}/nav-bad.html?v=2`, '--widths', '390,1280', ...common]);
 const navHit = (check, severity, re) => (f) => f.check === check && f.severity === severity && re.test(f.detail);
-test('nav: link to this page without aria-current is a warning', () => has(nav, navHit('nav-current', 'warn', /"This page"/), 'missing aria-current'));
+test('nav: link to this page without aria-current is a warning, also with a query string on the page URL', () => has(nav, navHit('nav-current', 'warn', /"This page"/), 'missing aria-current'));
 test('nav: current page marked by color alone is a manual check', () => has(nav, navHit('nav-current', 'manual', /"This page"/), 'color only missing'));
 test('nav: cut-off link is a warning', () => has(nav, navHit('nav-fit', 'warn', /cut off/), 'cut off missing'));
 test('nav: overlapping links are a warning', () => has(nav, navHit('nav-fit', 'warn', /overlaps/), 'overlap missing'));
 test('nav: wrapped header navigation is a manual check, once', () => assert(find(nav, navHit('nav-fit', 'manual', /rows/)).length === 1, JSON.stringify(find(nav, (f) => f.check === 'nav-fit'))));
 const navOk = await run([`${base}/nav-ok.html`, '--widths', '390,1280', ...common]);
 test('nav: logo, language switcher, jump links, closed menu, scroll strip, wrapped footer and ::after bar pass', () => none(navOk, (f) => f.check === 'nav-current' || f.check === 'nav-fit', JSON.stringify(find(navOk, (f) => f.check.startsWith('nav-')))));
+
+// Polish details: the toolkit hit area next to WCAG 2.5.8, line height below the font size, line length, images drawn larger than their file.
+const pol = await run([`${base}/polish.html`, '--widths', '390,1280', ...common]);
+const polHit = (check, re) => (f) => f.check === check && f.severity === 'warn' && re.test(f.selector);
+test('target-size: above 24 but below the toolkit hit area is its own warning, at phone and desktop width', () => has(pol, (f) => polHit('target-size', /ul\.short > li > a$/)(f) && /toolkit's hit area/.test(f.detail) && f.alsoAt.includes(1280), 'toolkit hit area missing'));
+test('target-size: padded links and the tight 24 px rule stay apart', () => { none(pol, polHit('target-size', /padded/), 'padded link flagged'); none(pol, (f) => f.check === 'target-size' && /below 24 × 24/.test(f.detail), 'WCAG wording on a 31 px link'); });
+test('line-height: below 0.8 of the font size is a warning, on a link and on a paragraph', () => { has(pol, polHit('line-height', /a\.phone$/), 'link missing'); has(pol, polHit('line-height', /p\.number$/), 'paragraph missing'); });
+test('line-height: tight display leading (0.9) passes', () => none(pol, polHit('line-height', /display/), 'display line flagged'));
+test('line-length: a wide paragraph is a warning at 1280 only, with an em width to use; the measured one and a list item of paragraphs pass', () => {
+  const l = find(pol, (f) => f.check === 'line-length');
+  const chars = l.length ? Number((/about (\d+) characters/.exec(l[0].detail) || [])[1]) : 0;
+  assert(l.length === 1 && l[0].width === 1280 && /p\.wide$/.test(l[0].selector) && chars > 80 && /max-inline-size: \d+(?:\.5)?em/.test(l[0].detail), JSON.stringify(l));
+});
+test('image-upscaled: a small file drawn large is a warning; with srcset the finding names sizes', () => {
+  has(pol, (f) => polHit('image-upscaled', /img\.large$/)(f) && /3× larger than its file \(100 px wide/.test(f.detail) && /serve a larger file/.test(f.detail), 'plain img missing');
+  has(pol, (f) => polHit('image-upscaled', /img\.large\.picked$/)(f) && /sizes="50px"/.test(f.detail), 'srcset img missing');
+});
+test('image-upscaled: an image at the size of its file passes', () => none(pol, polHit('image-upscaled', /true-size/), 'true-size flagged'));
+test('image-upscaled: a file from a <picture> source is measured at its descriptor, and a cover crop names the shape', () => has(pol, (f) => polHit('image-upscaled', /img\.cropped$/)(f) && /2\.5× larger than its file \(100 px wide/.test(f.detail) && /file of 100 × 50 px, drawn 250 px wide/.test(f.detail) && /shape of the box/.test(f.detail), 'cropped picture missing or measured at its natural width'));
 
 // CSS effect: declarations whose removal changes no computed style. Framework and core stylesheets are left out on their own.
 const css = await run([`${base}/css-effect.html`, '--widths', '390,1280', '--css-effect', ...common]);
@@ -306,6 +352,17 @@ test('css-only: a named stylesheet is checked even when it is a framework one', 
 const cssVendorOnly = await run([`${base}/clean.html`, '--widths', '390', '--css-effect', ...common]);
 test('css-effect: summary is present on a page with its own stylesheet', () => assert(cssVendorOnly.json.cssEffect && cssVendorOnly.json.cssEffect.sheets.length >= 1, JSON.stringify(cssVendorOnly.json.cssEffect)));
 test('css-effect: off by default', () => none(prioOk, (f) => f.check === 'css-no-effect', 'ran without the flag'));
+
+// CSS effect: builder core defaults inside the project's stylesheet are left out; a var() of an undefined custom property is named.
+const core = await run([`${base}/css-core.html`, '--widths', '390', '--css-effect', ...common]);
+test('css-effect: Etch core defaults (:where([data-etch-element])) are left out and listed, matched or not', () => {
+  none(core, (f) => f.check === 'css-no-effect' && /data-etch-element/.test(`${f.selector} ${f.detail}`), 'core rule reported');
+  assert(core.json.cssEffect.skipped.some((x) => /^Etch core defaults in/.test(x)) && core.json.cssEffect.unmatched === 0, JSON.stringify(core.json.cssEffect));
+});
+test('css-effect: an undefined custom property is named as the reason; a var() with a fallback has an effect', () => {
+  has(core, (f) => f.check === 'css-no-effect' && f.selector.endsWith('› .list') && /--space-2xs is not defined there/.test(f.detail), 'undefined var reason missing');
+  none(core, (f) => f.check === 'css-no-effect' && /list-fallback/.test(f.selector), 'fallback flagged');
+});
 
 // CSS effect, edge cases: anonymous style blocks, twin rules, var() shorthands, rules with many matches.
 const edge = await run([`${base}/css-edge.html`, '--widths', '390', '--css-effect', ...common]);

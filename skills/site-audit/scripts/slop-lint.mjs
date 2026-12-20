@@ -391,6 +391,12 @@ const RULES = [
     message: 'Straight quotes in German prose.',
     fix: 'Use German quotation marks: „…“ (or »…« if the brand uses them).',
     detect: [{ scope: 'text', notCtx: ['attr'], re: /"[^"\n<>{}=]{2,120}"/ }] },
+  // English only where the language is given: docs and code comments in English use straight apostrophes, site copy
+  // does not. Only the apostrophe inside a word: quotes around a phrase are often delimiters in a copy file.
+  { id: 'copy/en-straight-apostrophe', severity: 'info', needs: '--lang en', when: (env) => env.lang === 'en' && env.langSet, mentionsOk: true,
+    message: 'Straight apostrophe in English prose.',
+    fix: 'Use ’ (the baker’s, don’t).',
+    detect: [{ scope: 'text', notCtx: ['attr'], re: /(?<=\p{L})'(?=\p{L})/u }] },
 
   // ---------------- brand (need --brand) ----------------
   { id: 'brand/banned-word', severity: 'error', when: (env) => !!env.brandRe.words,
@@ -424,6 +430,9 @@ const RULES = [
     message: 'Font family not listed in the brand profile.', fix: 'Use a family from fonts in the brand profile.',
     detect: [{ scope: 'decl', check: (d, b, f, env) => {
       if (d.prop !== 'font-family') return null;
+      // A face whose only source is local() gives an installed font a second name: the fallback face with size-adjust
+      // that site-polish asks for, not another typeface.
+      if (/@font-face/.test(b.chain) && b.decls.some((x) => x.prop === 'src' && /local\(/i.test(x.value) && !/url\(/i.test(x.value))) return null;
       const first = splitTop(d.value, ',')[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase();
       if (!first || /^(?:var\(|inherit|initial|unset|revert|system-ui|sans-serif|serif|monospace|cursive|ui-|-apple-system|blinkmacsystemfont)/.test(first)) return null;
       return env.fonts.includes(first) ? null : { index: d.valueIndex, message: `Font "${first}" is not in the brand profile.` }; } }] },
@@ -727,9 +736,20 @@ function pxIn(d) {
     const before = d.value.slice(0, m.index);
     const open = before.lastIndexOf('to-rem(');
     if (open !== -1 && before.indexOf(')', open) === -1) continue;
+    if (inVarFallback(d.value, m.index)) continue; // var(--token, 1366px): the token is in use, the px only stands in
     out.push({ value: m[1], index: d.valueIndex + m.index });
   }
   return out;
+}
+// Is position `at` inside the fallback of a var() (after its first comma), at any depth?
+function inVarFallback(v, at) {
+  const stack = [];
+  for (let i = 0; i < at; i++) {
+    if (v[i] === '(') stack.push({ name: (/([\w-]*)$/.exec(v.slice(0, i))[1] || '').toLowerCase(), comma: false });
+    else if (v[i] === ')') stack.pop();
+    else if (v[i] === ',' && stack.length && stack[stack.length - 1].name === 'var') stack[stack.length - 1].comma = true;
+  }
+  return stack.some((f) => f.name === 'var' && f.comma);
 }
 function hexIn(v) {
   return [...v.matchAll(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])/gi)].map((m) => ({ hex: m[0], index: m.index }));
@@ -1733,7 +1753,7 @@ function lintFile(f, cfg) {
   const ov = brand?.address_overrides?.find((o) => o.re.test(f.rel));
   if (ov) brand = { ...brand, address: ov.address };
   const env = {
-    lang: cfg.lang === 'auto' ? detectLang(f) : cfg.lang,
+    lang: cfg.lang === 'auto' ? detectLang(f) : cfg.lang, langSet: cfg.lang !== 'auto',
     adapters: cfg.adapters, brand, brandRe: cfg.brandRe, palette: cfg.palette, fonts: cfg.brand?.fonts || [], t: cfg.thresholds, style: cfg.style,
   };
   const prose = f.kind === 'md' || f.kind === 'txt';

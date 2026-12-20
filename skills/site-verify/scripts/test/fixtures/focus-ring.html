@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus rings</title>
+<style>
+  body { margin: 0; font: 16px/1.5 sans-serif; color: #222; background: #f4f2ee; }
+  section { padding: 24px; }
+  .dark { background: #102a43; color: #eee; }
+  a, button { display: inline-block; min-width: 44px; min-height: 44px; padding: 12px 4px; color: inherit; font: inherit; }
+  :focus-visible { outline: 2px solid #222; outline-offset: 3px; }
+  .on-dark :focus-visible { outline-color: #eee; }
+  .flat:focus-visible { outline: none; }
+  .ring:focus-visible { outline: none; box-shadow: 0 0 0 3px #24508f; }
+  .native:focus-visible { outline: auto; }
+  .lined { background: linear-gradient(#ccc, #ccc) 50% 0 / 80% 1px no-repeat; }
+  /* Focus shown another way: the underline appears. */
+  .underline { text-decoration: none; }
+  .underline:focus-visible { outline: none; text-decoration: underline; }
+  /* A ring that fades in: read at its end color, not halfway. */
+  .fade { outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 600ms; }
+  .fade:focus-visible { outline-color: #222; }
+  /* A transparent bar over a dark band: the ground is the band, not the page behind the bar in the DOM. */
+  .stage { position: relative; height: 120px; }
+  .band { position: absolute; inset: 0; background: #102a43; }
+  .bar { position: absolute; top: 24px; left: 24px; color: #eee; }
+  .bar a:focus-visible { outline-color: #eee; }
+  /* Two rings: white on the light ground fails, the dark one outside it carries the indicator. */
+  .double:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #111; }
+  /* A hidden checkbox shows focus on its label. */
+  .check input { position: absolute; opacity: 0; }
+  .check input:focus-visible + span { outline: 2px solid #222; outline-offset: 2px; }
+  /* A drawer kept off screen while its links stay in the tab order. */
+  .drawer { position: fixed; top: 0; right: 0; width: 240px; transform: translateX(100%); }
+</style>
+</head>
+<body>
+<main>
+  <section><a href="#a" class="light">Light ground, dark ring</a></section>
+  <section class="dark"><a href="#b" class="lost">Dark ground, dark ring</a></section>
+  <section class="dark on-dark"><a href="#c" class="kept">Dark ground, light ring</a></section>
+  <section><a href="#d" class="ring">A box-shadow ring</a></section>
+  <section><a href="#e" class="flat">No ring at all</a></section>
+  <section><button type="button" class="native">Browser ring</button></section>
+  <section class="lined"><a href="#f" class="under-rule">Under a drawn rule</a></section>
+  <section><a href="#g" class="underline">Underline on focus</a></section>
+  <section><a href="#h" class="fade">Ring that fades in</a></section>
+  <div class="stage"><div class="band"></div><nav class="bar"><a href="#i" class="on-band">Over the dark band</a></nav></div>
+  <section><a href="#j" class="double">Two rings</a></section>
+  <section><label class="check"><input type="checkbox" name="keep"><span>Keep me posted</span></label></section>
+</main>
+<div class="drawer"><a href="#k" class="away">In the closed drawer</a></div>
+</body>
+</html>

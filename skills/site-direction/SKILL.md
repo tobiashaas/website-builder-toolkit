@@ -51,7 +51,7 @@ The five lines say what the piece is. The style position says how it looks, in s
 Motion is not an axis here. It comes from the brand profile (`motion`).
 
 - Do not describe the style in adjectives. Name the stage; the stage carries the numbers.
-- Do not set a stage the brand cannot fill. `photo` needs real photos of the brand's work; without them choose `type-only` or `illustration`.
+- Do not set a stage the brand cannot fill. `photo` needs real photos of the brand's work; without them choose `type-only` or `illustration`. A new business whose photos come later may build with stand-ins when the setup lists them as open ("photos: stand-ins until the shoot"); `site-verify` reports them as open until they are replaced.
 - Do not invent a position when the brand profile sets one under `style`. Take it, and deviate on a piece only with a reason written into the direction.
 - Do not change the position during styling. A different stage is a new direction and needs a new confirmation.
 - **Check on the render:** `render-check <url> --direction website-builder/direction/<page>.md` (in `site-verify`) measures all five axes from computed values and reports what lies outside the confirmed stage (`style-position`). This is the check that counts, also where radius and type scale come from framework variables.
@@ -74,7 +74,7 @@ For a homepage, a landing page or a campaign visual, render two or three genuine
 - **A draft** is the first viewport and one more section, in the tokens of its variant. Nothing else is styled before a direction is confirmed.
 - **One file per variant:** `website-builder/direction/<page>-a.md`, `<page>-b.md`, `<page>-c.md`, each with `confirmed_by` empty.
 - **Drafts stay off published pages.** In a code project they are local files or a branch; on a builder site a draft page that is deleted after the choice.
-- **Compare, then let the user choose.** Run `slop-lint --direction <variant file>` on each draft and `render-check <draft URL> --direction <variant file>` (in `site-verify`). Both report that the direction is not confirmed, which is expected here. Do not polish the first draft through more prompting.
+- **Compare, then let the user choose.** Run `slop-lint --direction <variant file>` on each draft and `render-check <draft URL> --direction <variant file>` (in `site-verify`). Both report that the direction is not confirmed, which is expected here. A builder that serves one stylesheet for every page (Etch) puts the CSS of all drafts into each one: lint that stylesheet once, and compare the variants with `render-check` per draft URL. Do not polish the first draft through more prompting.
 - **After the choice:** rename the chosen file to `<page>.md`, enter who confirmed it and when, and delete the other variant files and drafts.
 
 ## When there is no brand profile

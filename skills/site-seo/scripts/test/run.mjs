@@ -187,6 +187,19 @@ test('brand: values read from profile', () => {
   const b = r.json.brand;
   assert(b.name === 'Muster Werkstatt GmbH' && b.phones.length === 1 && b.streets[0] === 'Hauptstraße 12' && b.postalCodes[0] === '78050', JSON.stringify(b));
 });
+// English addresses: number before the street name, UK postcodes, US ZIP codes after the state.
+const brandEn = path.join(fixtures, 'brand-en.md');
+const en = await run([`${S}/en-address/`, `${S}/en-address-off/`, '--brand', brandEn, '--format', 'json', ...fast]);
+const enNap = (page) => en.json.findings.filter((x) => x.url.endsWith(page) && x.check === 'nap-mismatch');
+test('brand, English: streets number first, UK postcode and US ZIP read from the profile', () => {
+  const b = en.json.brand;
+  assert(b.streets.includes('7 Orchard Row') && b.streets.includes('1600 Bayview Avenue') && b.postalCodes.includes('ZX4 7QT') && b.postalCodes.includes('62704'), JSON.stringify(b));
+});
+test('brand, English: matching footer and JSON-LD pass, a different number, street or postcode is reported', () => {
+  assert(enNap('/en-address/').length === 0, JSON.stringify(enNap('/en-address/')));
+  const off = enNap('/en-address-off/').map((x) => x.detail).join('\n');
+  assert(/footer\/contact street "9 Orchard Row"/.test(off) && /footer\/contact postal code "ZX4 7QB"/.test(off) && /streetAddress "9 Orchard Row"/.test(off) && /postalCode "ZX4 7QB"/.test(off), off);
+});
 test('Event date and job title visible; JobPosting requirements', () => {
   assert(!f('/event/', 'jsonld-not-visible').length, JSON.stringify(f('/event/', 'jsonld-not-visible')));
   has('/event/', 'jsonld-required', 'error', /JobPosting is missing required datePosted/);
